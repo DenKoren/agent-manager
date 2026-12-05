@@ -11,6 +11,7 @@ import netAllow from './net-allow.js';
 import netConnect from './net-connect.js';
 import netDeny from './net-deny.js';
 import netDisconnect from './net-disconnect.js';
+import netInternet from './net-internet.js';
 import netLs from './net-ls.js';
 import netWebAllow from './net-web-allow.js';
 import netWebDeny from './net-web-deny.js';
@@ -42,6 +43,7 @@ export const commands: CommandSpec[] = [
   netDeny,
   netWebAllow,
   netWebDeny,
+  netInternet,
   netConnect,
   netDisconnect,
   netLs,

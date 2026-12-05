@@ -42,6 +42,10 @@ export interface NetworkAccess {
   ports: PortGrantInfo[];
   /** Domain patterns that the agent can reach through its web proxy. */
   web: string[];
+  /** True if the web proxy works now, so that the allowlist is in effect. */
+  webActive: boolean;
+  /** True in internet mode: all public web domains, but not the host computer or private networks. */
+  internet: boolean;
   /** Full networks that the workload is connected to (other than its sandbox network). */
   networks: string[];
 }

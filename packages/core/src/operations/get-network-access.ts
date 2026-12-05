@@ -8,6 +8,7 @@ export const getNetworkAccess = defineOperation<{ agent: string }, NetworkAccess
   async run(ctx, { agent }) {
     const record = await requireRecord(ctx, agent);
     const forwarders = await ctx.forwarders.list(agent);
+    const proxy = await ctx.docker.container(ctx.proxy.name(agent));
     return {
       agent,
       ports: record.ports.map((grant) => {
@@ -21,6 +22,8 @@ export const getNetworkAccess = defineOperation<{ agent: string }, NetworkAccess
         return { ...grant, active };
       }),
       web: [...record.web],
+      webActive: proxy?.running ?? false,
+      internet: record.internet ?? false,
       networks: [...record.networks],
     };
   },

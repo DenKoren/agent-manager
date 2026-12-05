@@ -50,6 +50,7 @@ function fakeContext(stateDir: string) {
     images: { ensureNetImage: vi.fn(async () => {}) },
     proxy: {
       url: () => 'http://agm-proxy:8888',
+      name: (a: string) => `agm-${a}-proxy`,
       ensure: vi.fn(async () => {}),
       apply: vi.fn(async (_agent: string, _patterns: string[], _ports: number[]) => {}),
       remove: vi.fn(async () => {}),
@@ -120,7 +121,7 @@ describe('shared helpers', () => {
     const r = newRecord('a');
     r.web.push('example.com');
     r.ports.push({ alias: 'mcp', port: 3000, target: { host: 'localhost', port: 3000 }, networks: [] });
-    expect(proxyWanted(r)).toEqual({ patterns: ['example.com', 'mcp'], ports: [3000] });
+    expect(proxyWanted(r)).toEqual({ patterns: ['example.com', 'mcp'], ports: [3000], internet: false });
   });
 
   it('chooses the default alias', () => {
@@ -174,7 +175,7 @@ describe('agent operations', () => {
     expect(result.issues.map((i) => [i.kind, i.item])).toEqual([['mount', 'lost']]);
     expect(fake.mounts.get('a')).toEqual([{ name: 'keep', hostPath: hostDir, readOnly: true }]);
     expect(fake.forwarders.get('a')?.map((f) => f.alias)).toEqual(['host']);
-    expect(fake.ctx.proxy.apply).toHaveBeenCalledWith('a', ['host'], [5]);
+    expect(fake.ctx.proxy.apply).toHaveBeenCalledWith('a', ['host'], [5], false);
   });
 
   it('prepare does not touch a forwarder that matches the record', async () => {
@@ -280,5 +281,37 @@ describe('port operations', () => {
     expect(fake.forwarders.get('a')?.[0]?.rules.map((r) => r.port)).toEqual([6]);
     await toolkit.denyPort({ agent: 'a', alias: 'host' });
     expect(fake.forwarders.get('a')).toEqual([]);
+  });
+});
+
+describe('workload setup', () => {
+  it('gives the container name, network, drop zone, proxy variables and docker run flags', async () => {
+    await toolkit.createAgent({ name: 'a' });
+    const setup = await toolkit.getWorkloadSetup({ name: 'a' });
+    expect(setup).toMatchObject({
+      containerName: 'a',
+      network: 'agm-a',
+      dropZone: '/srv/agent-manager/a',
+      mountTarget: '/mnt/dyn',
+    });
+    expect(setup.env.HTTPS_PROXY).toBe('http://agm-proxy:8888');
+    expect(setup.dockerRunArgs).toContain(
+      'type=bind,src=/srv/agent-manager/a,dst=/mnt/dyn,bind-propagation=rslave',
+    );
+    await expect(toolkit.getWorkloadSetup({ name: 'nope' })).rejects.toMatchObject({
+      code: 'AGENT_NOT_FOUND',
+    });
+  });
+});
+
+describe('internet mode', () => {
+  it('saves the mode and gives it to the proxy', async () => {
+    await toolkit.createAgent({ name: 'a' });
+    const access = await toolkit.setInternet({ agent: 'a', enabled: true });
+    expect(access.internet).toBe(true);
+    expect((await fake.ctx.state.get('a'))?.internet).toBe(true);
+    expect(fake.ctx.proxy.apply).toHaveBeenLastCalledWith('a', [], [], true);
+    await toolkit.setInternet({ agent: 'a', enabled: false });
+    expect(fake.ctx.proxy.apply).toHaveBeenLastCalledWith('a', [], [], false);
   });
 });

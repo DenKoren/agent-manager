@@ -95,7 +95,7 @@ describe.skipIf(!e2e)('components on OrbStack', () => {
         ])
         .then((r) => r.code === 0 && r.stdout !== '000');
     expect(await viaProxy('example.com')).toBe(false);
-    await ctx.proxy.apply(agent, ['example.com'], []);
+    await ctx.proxy.apply(agent, ['example.com'], [], false);
     expect(await ctx.proxy.patterns(agent)).toEqual(['example.com']);
     expect(await viaProxy('example.com')).toBe(true);
     expect(await viaProxy('example.org')).toBe(false);

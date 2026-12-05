@@ -10,6 +10,19 @@ const settings = {
   vmRoot: '/srv/x',
   stateDir: '/s',
 };
+const setup = {
+  agent: 'hermes',
+  containerName: 'hermes',
+  network: 'agm-hermes',
+  dropZone: '/srv/agent-manager/hermes',
+  mountTarget: '/mnt/dyn',
+  env: {
+    HTTP_PROXY: 'http://agm-proxy:8888',
+    HTTPS_PROXY: 'http://agm-proxy:8888',
+    NO_PROXY: 'localhost,127.0.0.1',
+  },
+  dockerRunArgs: ['--name', 'hermes', '--network', 'agm-hermes', '-e', 'NO_PROXY=localhost,127.0.0.1'],
+};
 const agentInfo = {
   name: 'hermes',
   createdAt: '2026-01-01T00:00:00.000Z',
@@ -22,7 +35,10 @@ const agentInfo = {
 
 /** A toolkit whose methods are mocks. Each test sets the methods that it needs. */
 function fakeToolkit(overrides: Partial<Record<keyof Toolkit, unknown>> = {}): Toolkit {
-  const base: Record<string, unknown> = { getSettings: vi.fn(async () => settings) };
+  const base: Record<string, unknown> = {
+    getSettings: vi.fn(async () => settings),
+    getWorkloadSetup: vi.fn(async () => setup),
+  };
   return new Proxy({ ...base, ...overrides } as Record<string, unknown>, {
     get(target, key: string) {
       if (!(key in target))
@@ -163,5 +179,111 @@ describe('CLI', () => {
     expect((await cli(['completion', 'bash'])).out).toContain(
       'complete -F _agent_manager_complete agent-manager',
     );
+  });
+});
+
+describe('workload setup output', () => {
+  it('create prints the container name, network, drop zone and proxy, and how to start the workload', async () => {
+    const createAgent = vi.fn(async () => ({
+      agent: { ...agentInfo, workload: 'missing' },
+      created: true,
+      issues: [],
+    }));
+    const r = await cli(['agents', 'create', 'hermes'], fakeToolkit({ createAgent }));
+    expect(r.out).toContain('Created agent hermes.');
+    expect(r.out).toMatch(/container name:\s+hermes/);
+    expect(r.out).toMatch(/network:\s+agm-hermes/);
+    expect(r.out).toContain('/srv/agent-manager/hermes -> /mnt/dyn');
+    expect(r.out).toContain('agent-manager run hermes -d IMAGE');
+
+    const json = JSON.parse(
+      (await cli(['--json', 'agents', 'create', 'hermes'], fakeToolkit({ createAgent }))).out,
+    );
+    expect(json.setup.network).toBe('agm-hermes');
+  });
+
+  it('show prints docker run flags and a compose fragment', async () => {
+    const getAgent = vi.fn(async () => agentInfo);
+    const r = await cli(['agents', 'show', 'hermes'], fakeToolkit({ getAgent }));
+    expect(r.out).toContain(
+      'docker run -d \\\n  --name hermes \\\n  --network agm-hermes \\\n  -e NO_PROXY=localhost,127.0.0.1 \\\n  IMAGE',
+    );
+    expect(r.out).toContain('    name: agm-hermes\n    external: true');
+    expect(r.out).toContain('        source: /srv/agent-manager/hermes');
+  });
+});
+
+describe('review fixes', () => {
+  it('accepts --json after the subcommand, but not inside docker arguments of "run"', async () => {
+    const listAgents = vi.fn(async () => [agentInfo]);
+    const r = await cli(['agents', 'list', '--json'], fakeToolkit({ listAgents }));
+    expect(JSON.parse(r.out)).toEqual([agentInfo]);
+
+    const runAgent = vi.fn(async () => ({
+      prepare: { agent: agentInfo, created: false, issues: [] },
+      exitCode: 0,
+      output: 'id',
+    }));
+    await cli(['run', 'hermes', '-d', 'img', 'tool', '--json'], fakeToolkit({ runAgent }));
+    expect(runAgent).toHaveBeenCalledWith({
+      name: 'hermes',
+      dockerArgs: ['-d', 'img', 'tool', '--json'],
+      interactive: false,
+    });
+  });
+
+  it('agents delete --force passes force', async () => {
+    const deleteAgent = vi.fn(async () => {});
+    await cli(['agents', 'delete', '--force', 'hermes'], fakeToolkit({ deleteAgent }));
+    expect(deleteAgent).toHaveBeenCalledWith({ name: 'hermes', force: true });
+  });
+
+  it('start reports what it restored', async () => {
+    const startAgent = vi.fn(async () => ({ agent: agentInfo, created: false, issues: [] }));
+    const r = await cli(['start', 'hermes'], fakeToolkit({ startAgent }));
+    expect(r.out).toBe('Started hermes: 1 mount, 2 ports, 0 web patterns, 0 networks.\n');
+  });
+
+  it('net ls shows whether the web proxy runs', async () => {
+    const access = {
+      agent: 'hermes',
+      ports: [],
+      web: ['example.com'],
+      webActive: false,
+      internet: false,
+      networks: [],
+    };
+    const r = await cli(
+      ['net', 'ls', 'hermes'],
+      fakeToolkit({ getNetworkAccess: vi.fn(async () => access) }),
+    );
+    expect(r.out).toContain('not running: run prepare');
+  });
+});
+
+describe('internet mode', () => {
+  it('net internet on/off calls setInternet and shows the mode', async () => {
+    const access = { agent: 'hermes', ports: [], web: [], webActive: true, internet: true, networks: [] };
+    const setInternet = vi.fn(async () => access);
+    const r = await cli(['net', 'internet', 'hermes', 'on'], fakeToolkit({ setInternet }));
+    expect(setInternet).toHaveBeenCalledWith({ agent: 'hermes', enabled: true });
+    expect(r.out).toContain('Internet for hermes: on');
+
+    const bad = await cli(['net', 'internet', 'hermes', 'maybe'], fakeToolkit({ setInternet }));
+    expect(bad.code).toBe(2);
+
+    const ls = await cli(
+      ['net', 'ls', 'hermes'],
+      fakeToolkit({ getNetworkAccess: vi.fn(async () => access) }),
+    );
+    expect(ls.out).toContain('internet mode: on');
+  });
+});
+
+describe('agents show --compose', () => {
+  it('prints only a compose file with the image', async () => {
+    const r = await cli(['agents', 'show', 'hermes', '--compose', '--image', 'my/img:1']);
+    expect(r.out.startsWith('services:\n  hermes:\n    image: my/img:1\n')).toBe(true);
+    expect(r.out).not.toContain('Agent:');
   });
 });

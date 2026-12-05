@@ -8,7 +8,9 @@ export default defineCommand({
     'The workload connects to ALIAS:PORT. A forwarder sends the connection to HOST:PORT.\n' +
     'HOST can be "localhost" (a service on this computer), a container name (give --network ' +
     'and --as), or a host name or IPv4 address (for an IP address, give --as).\n' +
-    'Default alias: "host" for this computer, else the first part of HOST. The grant is saved.',
+    'Default alias: "host" for this computer, else the first part of HOST. The grant is saved.\n' +
+    'Raw TCP clients connect to ALIAS:PORT directly. HTTP(S) clients that use the proxy variables go through ' +
+    'the proxy, which permits the aliases and their ports. Both reach the same service.',
   args: [
     { name: 'agent', complete: 'agent' },
     { name: 'target', description: 'HOST:PORT' },

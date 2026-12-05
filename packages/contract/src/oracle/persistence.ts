@@ -100,5 +100,21 @@ export function persistenceProperties(s: OracleSuite): void {
         ['lost', false],
       ]);
     });
+
+    /** Internet mode is saved, and "prepare" restores it after a host restart. */
+    it('internet mode is restored after a host restart', async (ctx) => {
+      const h = s.harness();
+      if (!h.web) {
+        ctx.skip();
+        return;
+      }
+      const agent = await s.agent('persist-internet');
+      await h.manager.setInternet({ agent, enabled: true });
+      await h.restartHost();
+      await h.manager.prepareAgent({ name: agent });
+      const probe = await h.startWorkload(agent);
+      expect(await probe.webReachable(h.web.denied)).toBe(true);
+      expect((await h.manager.getNetworkAccess({ agent })).internet).toBe(true);
+    });
   });
 }

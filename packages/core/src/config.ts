@@ -51,7 +51,7 @@ export function loadConfig(
     vmRoot: env.AGENT_MANAGER_VM_ROOT || '/srv/agent-manager',
     mountTarget: env.AGENT_MANAGER_MOUNT_TARGET || '/mnt/dyn',
     helperImage: env.AGENT_MANAGER_HELPER_IMAGE || DEFAULT_HELPER_IMAGE,
-    netImage: 'agent-manager-net:1',
+    netImage: 'agent-manager-net:2',
     prefix: env.AGENT_MANAGER_PREFIX || 'agm',
     labelPrefix: 'agent-manager',
     proxyPort: 8888,

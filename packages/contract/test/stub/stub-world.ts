@@ -26,6 +26,7 @@ interface SavedAgent {
   ports: PortGrant[];
   web: string[];
   networks: string[];
+  internet: boolean;
 }
 
 interface Runtime {
@@ -63,6 +64,8 @@ export class StubWorld {
   readonly saved = new Map<string, SavedAgent>();
   readonly runtime = new Map<string, Runtime>();
   readonly workloads = new Map<string, Workload>();
+  /** Names of the host computer. The sandbox never reaches them through the web. */
+  readonly hostNames = ['localhost', '127.0.0.1', 'host.example'];
 
   runtimeOf(agent: string): Runtime {
     let r = this.runtime.get(agent);
@@ -113,7 +116,15 @@ export class StubManager implements SandboxManager {
     let agent = this.world.saved.get(name);
     const created = !agent;
     if (!agent) {
-      agent = { name, createdAt: new Date().toISOString(), mounts: [], ports: [], web: [], networks: [] };
+      agent = {
+        name,
+        createdAt: new Date().toISOString(),
+        mounts: [],
+        ports: [],
+        web: [],
+        networks: [],
+        internet: false,
+      };
       this.world.saved.set(name, agent);
     }
     const issues: RestoreIssue[] = [];
@@ -134,8 +145,9 @@ export class StubManager implements SandboxManager {
     return this.info(this.require(name));
   }
 
-  async deleteAgent({ name }: { name: string }): Promise<void> {
+  async deleteAgent({ name, force }: { name: string; force?: boolean }): Promise<void> {
     this.require(name);
+    if (force) this.world.workloads.delete(name);
     if (this.world.workloads.has(name))
       throw new SandboxError(SandboxErrorCode.AgentInUse, 'workload exists');
     this.world.saved.delete(name);
@@ -228,6 +240,12 @@ export class StubManager implements SandboxManager {
     return [...agent.web];
   }
 
+  async setInternet(input: { agent: string; enabled: boolean }): Promise<NetworkAccess> {
+    const agent = this.require(input.agent);
+    agent.internet = input.enabled;
+    return this.getNetworkAccess({ agent: agent.name });
+  }
+
   async connectNetwork(input: { agent: string; network: string }): Promise<ConnectResult> {
     const agent = this.require(input.agent);
     if (!this.world.networks.has(input.network))
@@ -252,6 +270,8 @@ export class StubManager implements SandboxManager {
       agent: name,
       ports: agent.ports.map((p) => ({ ...p, active: rt.activePorts.has(portKey(p.alias, p.port)) })),
       web: [...agent.web],
+      webActive: true,
+      internet: agent.internet,
       networks: [...agent.networks],
     };
   }
@@ -285,10 +305,17 @@ export class StubManager implements SandboxManager {
     return null;
   }
 
+  httpGet(agentName: string, url: string): string | null {
+    const host = new URL(url).hostname;
+    if (this.world.hostNames.includes(host)) return null;
+    return this.web(agentName, host) ? 'ok' : null;
+  }
+
   web(agentName: string, domain: string): boolean {
     const w = this.world.workloads.get(agentName);
     const agent = this.world.saved.get(agentName);
     if (!w?.running || !agent) return false;
+    if (agent.internet && !this.world.hostNames.includes(domain)) return true;
     return agent.web.some((p) => matches(p, domain));
   }
 }

@@ -100,8 +100,32 @@ function exitCodeFor(error: unknown): number {
   return isSandboxError(error, SandboxErrorCode.InvalidArgument) ? 2 : 1;
 }
 
+const GLOBAL_FLAGS = ['--json', '--no-color'];
+
+/**
+ * Move the global flags to the start, so that they work in any position
+ * ("agent-manager net ls --json NAME"). The arguments after the agent of a
+ * pass-through command ("run") go to docker without change.
+ */
+export function hoistGlobalFlags(argv: readonly string[], commands: readonly CommandSpec[]): string[] {
+  const passThrough = new Set(
+    commands.filter((c) => c.passThrough && c.path.length === 1).map((c) => c.path[0]),
+  );
+  let limit = argv.length;
+  const words = argv.map((a, i) => [a, i] as const).filter(([a]) => !a.startsWith('-'));
+  const first = words[0];
+  if (first && passThrough.has(first[0])) limit = (words[1]?.[1] ?? argv.length - 1) + 1;
+  const flags = argv.filter((a, i) => i < limit && GLOBAL_FLAGS.includes(a));
+  const rest = argv.filter((a, i) => !(i < limit && GLOBAL_FLAGS.includes(a)));
+  return [...new Set(flags), ...rest];
+}
+
 /** Run the CLI with these arguments (without "node" and the script). Returns the exit code. */
-export async function runCli(argv: readonly string[], options: AppOptions = {}): Promise<number> {
+export async function runCli(rawArgv: readonly string[], options: AppOptions = {}): Promise<number> {
+  const argv =
+    rawArgv[0] === '__complete'
+      ? [...rawArgv]
+      : hoistGlobalFlags(rawArgv, options.commands ?? defaultCommands);
   const commands = options.commands ?? defaultCommands;
   const groups = options.groups ?? defaultGroups;
   const programName = options.programName ?? 'agent-manager';

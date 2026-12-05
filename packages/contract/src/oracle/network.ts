@@ -131,6 +131,48 @@ export function networkProperties(s: OracleSuite): void {
       expect(await probe.webReachable(h.web.allowed)).toBe(false);
     });
 
+    /**
+     * In internet mode, the workload can reach any public web domain, but no
+     * web service on the host computer, by any name of the host. After
+     * internet mode is turned off, only the allowlist works again.
+     */
+    it('internet mode gives all web domains but not the host computer', async (ctx) => {
+      const h = s.harness();
+      if (!h.web || !h.hostWeb) {
+        ctx.skip();
+        return;
+      }
+      const agent = await s.agent('net-internet');
+      const service = await h.hostWeb.start('host-secret');
+      const probe = await h.startWorkload(agent);
+
+      const on = await h.manager.setInternet({ agent, enabled: true });
+      expect(on.internet).toBe(true);
+      expect(await probe.webReachable(h.web.denied)).toBe(true);
+      for (const name of h.hostWeb.names) {
+        expect(await probe.httpGet(`http://${name}:${service.port}/`), `host name ${name}`).toBeNull();
+      }
+
+      const off = await h.manager.setInternet({ agent, enabled: false });
+      expect(off.internet).toBe(false);
+      expect(await probe.webReachable(h.web.denied)).toBe(false);
+    });
+
+    /** A port grant to the host computer still works in internet mode. */
+    it('port grants work in internet mode', async (ctx) => {
+      const h = s.harness();
+      if (!h.hostWeb) {
+        ctx.skip();
+        return;
+      }
+      const agent = await s.agent('net-internet-port');
+      const service = await h.startHostService('pong');
+      const probe = await h.startWorkload(agent);
+      await h.manager.setInternet({ agent, enabled: true });
+      await h.manager.allowPort({ agent, target: { host: 'localhost', port: service.port } });
+      expect(await probe.tcpRequest('host', service.port)).toBe('pong');
+    });
+
     /** Web patterns that are not correct are refused. */
     it('incorrect web patterns are refused', async () => {
       const h = s.harness();

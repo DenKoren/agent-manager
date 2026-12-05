@@ -70,6 +70,17 @@ export function agentProperties(s: OracleSuite): void {
       expect(access.web).toEqual([]);
     });
 
+    /** "delete" with force removes the workload too, then the agent. */
+    it('delete with force removes the workload and the agent', async () => {
+      const h = s.harness();
+      const name = await s.agent('delete-force');
+      await h.startWorkload(name);
+      await h.manager.deleteAgent({ name, force: true });
+      expect((await h.manager.listAgents()).map((a) => a.name)).not.toContain(name);
+      await h.manager.createAgent({ name });
+      expect((await h.manager.getAgent({ name })).workload).toBe('missing');
+    });
+
     /** Names that are not safe for the backend are refused. */
     it('incorrect agent names are refused', async () => {
       const h = s.harness();

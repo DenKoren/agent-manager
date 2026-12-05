@@ -33,25 +33,31 @@ agent-manager add hermes ~/work/project                 # read-write, at /mnt/dy
 agent-manager add --ro hermes ~/work/docs refs          # read-only, at /mnt/dyn/refs
 agent-manager net allow hermes localhost:5432           # the workload uses host:5432
 agent-manager net allow --as mcp hermes localhost:3000  # the workload uses mcp:3000
+agent-manager net internet hermes on                    # all web domains, but not this computer
 agent-manager ls hermes
 agent-manager net ls hermes
 
-# After a restart of the computer:
-agent-manager start hermes        # restore all access, then start the workload
-# or, with docker compose:
-agent-manager prepare hermes && docker compose up -d
+agent-manager agents delete --force hermes              # remove the workload and the agent
+# With Docker Compose: docker compose down && agent-manager agents delete hermes
 ```
 
-All commands: `agent-manager --help`, and `agent-manager <command> --help`. Add `--json` for
-machine-readable output.
+All commands: `agent-manager --help`, and `agent-manager <command> --help`. Add `--json`
+(in any position) for machine-readable output.
 
-### Docker Compose
+### Start the workload
 
-Give the workload service the drop zone, the sandbox network and the proxy:
+The workload container must have the same name as the agent. There are three ways to start it:
+
+1. `agent-manager run hermes -d IMAGE [COMMAND...]` adds all sandbox settings to `docker run`.
+2. `agent-manager agents show hermes` prints the exact `docker run` flags (container name,
+   network, drop zone mount, proxy variables), ready to copy.
+3. `agent-manager agents show hermes --compose --image IMAGE > compose.yaml` writes a Docker
+   Compose file, for example:
 
 ```yaml
 services:
-  agent:
+  hermes:
+    image: hermes-image
     container_name: hermes
     volumes:
       - type: bind
@@ -62,14 +68,59 @@ services:
           create_host_path: false
     networks: [sandbox]
     environment:
-      - HTTP_PROXY=http://agm-proxy:8888
-      - HTTPS_PROXY=http://agm-proxy:8888
-      - NO_PROXY=localhost,127.0.0.1
+      HTTP_PROXY: http://agm-proxy:8888
+      HTTPS_PROXY: http://agm-proxy:8888
+      http_proxy: http://agm-proxy:8888
+      https_proxy: http://agm-proxy:8888
+      NO_PROXY: localhost,127.0.0.1
+      no_proxy: localhost,127.0.0.1
 networks:
   sandbox:
     name: agm-hermes
     external: true
 ```
+
+To add the sandbox to an existing service, copy `container_name`, the volume, `networks` and
+`environment`. The sandbox network must be the only network of the service (another network
+would give it more access). `source` is a path in the OrbStack VM, not on the Mac: the tool
+makes it. The names and paths above are the defaults. They change with the settings (see below),
+so use `agents show` for the exact values. `agm-proxy` is the alias of the proxy container
+(`agm-hermes-proxy`) on the agent network.
+
+### Web access and package managers
+
+The workload reaches the web only through its proxy, and only the domains in the allowlist.
+Package managers need their mirrors too, for example `dl-cdn.alpinelinux.org` (apk),
+`deb.debian.org` (apt), `pypi.org` and `files.pythonhosted.org` (pip), `registry.npmjs.org` (npm).
+A refused domain gives `403 Filtered`; tools can show other errors (apk: "no such package").
+
+### Internet mode
+
+`agent-manager net internet hermes on` lets the proxy permit all public domains and ports.
+Services on this computer and in private networks stay refused: a firewall in the proxy
+container blocks the host address and the private, link-local and reserved ranges. Port
+grants (`net allow`) still work. `off` restores the allowlist. As for the allowlist, only clients
+that use the proxy variables reach the internet; raw TCP, SSH and UDP do not.
+
+### Port grants and the proxy
+
+Raw TCP clients (database drivers, `nc`) connect to `ALIAS:PORT` directly. HTTP(S) clients that
+use the proxy variables send the request through the proxy, which permits the aliases and their
+ports. Both reach the same service.
+
+### After a restart of the computer or OrbStack
+
+A restart removes the drop zone (a tmpfs in the VM) and stops the workload. The proxy and
+forwarder containers usually start again, but the saved state is the reference. Restore it:
+
+```sh
+agent-manager start hermes                              # restore all access, then start the workload
+agent-manager prepare hermes && docker compose up -d    # with Docker Compose
+```
+
+`prepare` attaches the saved directories again, makes missing or changed forwarders again,
+writes the proxy allowlist and internet mode, and connects the saved networks. It reports the items that it
+cannot restore (for example, a deleted host directory) and restores all others.
 
 ### Shell completion
 
@@ -118,8 +169,15 @@ pnpm lint
 pnpm agent-manager --help     # run the built CLI
 ```
 
-Settings (environment variables): `AGENT_MANAGER_STATE_DIR`, `AGENT_MANAGER_VM_ROOT`,
-`AGENT_MANAGER_MOUNT_TARGET`, `AGENT_MANAGER_HELPER_IMAGE`, `AGENT_MANAGER_PREFIX`.
+## Settings
+
+| Variable                     | Default                   | Meaning                                                                           |
+| ---------------------------- | ------------------------- | --------------------------------------------------------------------------------- |
+| `AGENT_MANAGER_STATE_DIR`    | `~/.config/agent-manager` | Saved state of the agents.                                                        |
+| `AGENT_MANAGER_VM_ROOT`      | `/srv/agent-manager`      | Drop zone root in the OrbStack VM. The drop zone of an agent is `<root>/<agent>`. |
+| `AGENT_MANAGER_MOUNT_TARGET` | `/mnt/dyn`                | Path of the drop zone in the workload.                                            |
+| `AGENT_MANAGER_PREFIX`       | `agm`                     | Prefix of Docker names: network `<prefix>-<agent>`, proxy alias `<prefix>-proxy`. |
+| `AGENT_MANAGER_HELPER_IMAGE` | `alpine:3.22@sha256:…`    | Image of the VM helper and base of the network image.                             |
 
 ## Security notes
 
@@ -128,5 +186,7 @@ Settings (environment variables): `AGENT_MANAGER_STATE_DIR`, `AGENT_MANAGER_VM_R
   the workload can do the same and read all of `/Users`.
 - Only TCP is forwarded. UDP, ICMP and IPv6 targets are not supported.
 - The proxy filters by domain name only (no TLS inspection). CONNECT is
-  permitted to port 443 and to the forwarded ports.
+  permitted to port 443 and to the forwarded ports (all ports in internet mode).
+- A firewall in the proxy container refuses the host computer and private networks,
+  in all modes. The workload cannot change it.
 - Forwarders accept connections only from the agent subnet.

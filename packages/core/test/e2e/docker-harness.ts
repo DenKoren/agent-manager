@@ -1,6 +1,7 @@
 import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { createServer as createHttpServer } from 'node:http';
 import { createServer, type Server } from 'node:net';
-import { tmpdir } from 'node:os';
+import { networkInterfaces, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AgentProbe, OracleHarness } from '@agent-manager/contract';
 import {
@@ -45,6 +46,10 @@ export function dockerProbe(ctx: Context, agent: string): AgentProbe {
       const r = await sh('nc -w 3 "$1" "$2" </dev/null', host, String(port));
       const out = r.stdout.trim();
       return out === '' ? null : out;
+    },
+    async httpGet(url) {
+      const r = await sh('curl -sS -f -m 8 "$1"', url);
+      return r.code === 0 ? r.stdout : null;
     },
     async webReachable(domain) {
       const r = await sh('curl -sS -m 10 -o /dev/null -w "%{http_code}" "https://$1/"', domain);
@@ -131,6 +136,27 @@ export async function makeDockerHarness(): Promise<OracleHarness> {
     },
 
     web: { allowed: 'example.com', denied: 'example.org' },
+    hostWeb: {
+      async start(body) {
+        // Listen on all interfaces, so that the LAN address of the host is a real test too.
+        const server = createHttpServer((_req, res) => res.end(body));
+        await new Promise<void>((resolve) => server.listen(0, '0.0.0.0', resolve));
+        servers.push(server as unknown as Server);
+        return { port: (server.address() as { port: number }).port };
+      },
+      names: [
+        'host.docker.internal',
+        'host.orb.internal',
+        'gateway.docker.internal',
+        '0.250.250.254',
+        'localhost',
+        '127.0.0.1',
+        ...Object.values(networkInterfaces())
+          .flat()
+          .filter((i) => i && i.family === 'IPv4' && !i.internal)
+          .map((i) => i?.address ?? ''),
+      ],
+    },
     networks: {
       async create() {
         const name = `agmt-net-${run}-${++counter}`;

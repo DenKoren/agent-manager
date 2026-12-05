@@ -13,8 +13,8 @@ export default defineCommand({
   async run(ctx, args) {
     const toolkit = ctx.toolkit();
     const result = await toolkit.createAgent({ name: str(args, 'agent') });
-    const settings = await toolkit.getSettings();
-    ctx.print(result, () => formatPrepare(ctx.output, result, settings));
+    const setup = await toolkit.getWorkloadSetup({ name: result.agent.name });
+    ctx.print({ ...result, setup }, () => formatPrepare(ctx.output, result, setup));
     return 0;
   },
 });

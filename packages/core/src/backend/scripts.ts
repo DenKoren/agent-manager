@@ -119,47 +119,87 @@ exit 0
 `;
 
 /**
- * Main process of the proxy container. gen.sh makes the tinyproxy config
- * from /etc/agent-proxy/filter (domain patterns) and /etc/agent-proxy/ports
- * (extra CONNECT ports). SIGUSR1 makes tinyproxy read the config and the
- * filter again; open connections stay open. (SIGHUP does not read the filter.)
- * Environment: PORT, ALLOW_NETS.
+ * Main process of the proxy container. Environment: PORT, ALLOW_NETS.
+ *
+ * Firewall: the proxy can connect only to the agent subnet, to loopback (the
+ * Docker DNS server) and to public addresses. Private, shared, link-local and
+ * reserved ranges are refused, and so is the host computer
+ * (host.docker.internal is 0.250.250.254 on OrbStack). All IPv6 is refused.
+ * The rules are in the proxy container, which the workload cannot change.
+ * The proxy fails to start if it cannot make the rules.
+ *
+ * gen.sh makes the tinyproxy config from these files in /etc/agent-proxy:
+ *   filter    domain patterns of the allowlist,
+ *   ports     extra CONNECT ports (the local ports of the forwarders),
+ *   internet  not empty: internet mode (all domains, all CONNECT ports,
+ *             except the names in "deny").
+ * SIGUSR1 makes tinyproxy read the config and the filter again; open
+ * connections stay open. (SIGHUP does not read the filter.) tinyproxy drops
+ * root after the start.
  */
 export const PROXY_MAIN = `
+set -e
 D=/etc/agent-proxy
 mkdir -p $D
-touch $D/filter $D/ports
+touch $D/filter $D/ports $D/internet
+printf '%s\\n' host.docker.internal host.orb.internal gateway.docker.internal localhost \\
+  '*.localhost' '*.internal' '*.local' > $D/deny
+iptables -F OUTPUT
+iptables -A OUTPUT -o lo -j ACCEPT
+for n in $ALLOW_NETS; do iptables -A OUTPUT -d "$n" -j ACCEPT; done
+for r in 0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 \\
+  192.0.0.0/24 192.168.0.0/16 198.18.0.0/15 224.0.0.0/4 240.0.0.0/4; do
+  iptables -A OUTPUT -d "$r" -j REJECT
+done
+if command -v ip6tables >/dev/null; then
+  ip6tables -F OUTPUT
+  ip6tables -A OUTPUT -o lo -j ACCEPT
+  ip6tables -A OUTPUT -j REJECT
+fi
 cat > $D/gen.sh <<"EOF"
 D=/etc/agent-proxy
 {
   echo "Port $PORT"
+  echo "User tinyproxy"
+  echo "Group tinyproxy"
   echo "Timeout 600"
   echo "MaxClients 200"
   echo "LogLevel Connect"
   echo "Allow 127.0.0.1"
   for n in $ALLOW_NETS; do echo "Allow $n"; done
-  echo "ConnectPort 443"
-  while read -r p; do [ -n "$p" ] && echo "ConnectPort $p"; done < $D/ports
-  echo "FilterDefaultDeny Yes"
   echo "FilterType fnmatch"
-  echo "Filter \\"$D/filter\\""
+  if [ -s $D/internet ]; then
+    echo "FilterDefaultDeny No"
+    echo "Filter \\"$D/deny\\""
+  else
+    echo "ConnectPort 443"
+    while read -r p; do [ -n "$p" ] && echo "ConnectPort $p"; done < $D/ports
+    echo "FilterDefaultDeny Yes"
+    echo "Filter \\"$D/filter\\""
+  fi
 } > $D/tinyproxy.conf
 EOF
-sh $D/gen.sh || exit 1
+sh $D/gen.sh
+set +e
 exec tinyproxy -d -c $D/tinyproxy.conf
 `;
 
-/** Arguments: patterns..., "--", ports... Replace both lists, then reload. */
+/** Arguments: patterns..., "--", ports..., "--", "1" or "0" (internet mode). Replace all, then reload. */
 export const PROXY_APPLY = `
 D=/etc/agent-proxy
-: > $D/filter.new; : > $D/ports.new
+: > $D/filter.new; : > $D/ports.new; : > $D/internet.new
 F=$D/filter.new
 for x in "$@"; do
-  if [ "$x" = "--" ]; then F=$D/ports.new; continue; fi
+  if [ "$x" = "--" ]; then
+    if [ "$F" = $D/filter.new ]; then F=$D/ports.new; else F=$D/internet.new; fi
+    continue
+  fi
+  if [ "$F" = $D/internet.new ]; then [ "$x" = 1 ] && echo 1 > $F; continue; fi
   echo "$x" >> $F
 done
 mv $D/filter.new $D/filter
 mv $D/ports.new $D/ports
+mv $D/internet.new $D/internet
 sh $D/gen.sh && kill -USR1 1
 `;
 

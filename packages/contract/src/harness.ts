@@ -16,6 +16,8 @@ export interface AgentProbe {
   tcpRequest(host: string, port: number): Promise<string | null>;
   /** True if the workload can reach `https://<domain>/` through its usual web access. */
   webReachable(domain: string): Promise<boolean>;
+  /** Fetch an http URL through the usual web access of the workload. The body, or null if refused. */
+  httpGet(url: string): Promise<string | null>;
 }
 
 /**
@@ -55,6 +57,16 @@ export interface OracleHarness {
    * and all workloads stop.
    */
   restartHost(): Promise<void>;
+
+  /**
+   * A web server on the host computer for the internet-mode checks, and the
+   * names that could reach the host from the sandbox. Undefined: skip them.
+   */
+  readonly hostWeb?: {
+    /** Start an HTTP server on the host that answers every request with `body`. */
+    start(body: string): Promise<{ port: number }>;
+    readonly names: readonly string[];
+  };
 
   /** Two domains for the web checks, or undefined to skip them. */
   readonly web?: { allowed: string; denied: string };

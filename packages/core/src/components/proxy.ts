@@ -3,12 +3,19 @@ import type { Docker } from '../backend/docker.js';
 import { PROXY_APPLY, PROXY_MAIN, PROXY_READ } from '../backend/scripts.js';
 import { resourceNames, type SandboxConfig } from '../config.js';
 
+/** Version of the proxy container. A proxy with another version is made again. */
+export const PROXY_VERSION = '2';
+
 /**
  * The web proxy of an agent (tinyproxy). It starts on the "bridge" network
  * (internet access) and is connected to the agent network with an alias.
- * Only clients from the agent network can use it. All domains are refused
- * until they are in the allowlist. CONNECT is permitted only to port 443 and
- * to the extra ports (the local ports of the forwarders).
+ * Only clients from the agent network can use it. A firewall in the proxy
+ * container refuses connections to the host computer and to private networks.
+ *
+ * Allowlist mode (default): all domains are refused until they are in the
+ * allowlist. CONNECT is permitted only to port 443 and to the extra ports
+ * (the local ports of the forwarders).
+ * Internet mode: all public domains and ports are permitted.
  */
 export class WebProxy {
   constructor(
@@ -28,11 +35,24 @@ export class WebProxy {
     return `http://${this.alias()}:${this.config.proxyPort}`;
   }
 
-  /** Make sure that the proxy exists, runs and is on the agent network. */
-  async ensure(agent: string, subnets: readonly string[]): Promise<void> {
+  private label(key: string): string {
+    return `${this.config.labelPrefix}.${key}`;
+  }
+
+  /**
+   * Make sure that the proxy exists, runs and is on the agent network.
+   * A proxy of an older version is made again (its open connections stop).
+   * After a new proxy is made, call `apply`: a new proxy refuses all domains.
+   * Returns true if a new proxy was made.
+   */
+  async ensure(agent: string, subnets: readonly string[]): Promise<boolean> {
     const name = this.name(agent);
     const network = resourceNames(this.config, agent).network;
-    const info = await this.docker.container(name);
+    let info = await this.docker.container(name);
+    if (info && info.labels[this.label('proxy-version')] !== PROXY_VERSION) {
+      await this.docker.remove(name);
+      info = null;
+    }
     if (!info) {
       await this.docker.run({
         name,
@@ -40,8 +60,13 @@ export class WebProxy {
         detach: true,
         restart: 'unless-stopped',
         network: 'bridge',
-        labels: { [`${this.config.labelPrefix}.agent`]: agent, [`${this.config.labelPrefix}.role`]: 'proxy' },
+        labels: {
+          [this.label('agent')]: agent,
+          [this.label('role')]: 'proxy',
+          [this.label('proxy-version')]: PROXY_VERSION,
+        },
         env: { PORT: String(this.config.proxyPort), ALLOW_NETS: subnets.join(' ') },
+        extra: ['--cap-add', 'NET_ADMIN'],
         command: ['sh', '-c', PROXY_MAIN],
       });
       try {
@@ -50,14 +75,20 @@ export class WebProxy {
         await this.docker.remove(name);
         throw error;
       }
-      return;
+      return true;
     }
     if (!info.running) await this.docker.start(name);
     if (!info.networks.includes(network)) await this.docker.connect(network, name, [this.alias()]);
+    return false;
   }
 
-  /** Replace the allowlist and the extra CONNECT ports. Open connections stay open. */
-  async apply(agent: string, patterns: readonly string[], ports: readonly number[]): Promise<void> {
+  /** Replace the allowlist, the extra CONNECT ports and the mode. Open connections stay open. */
+  async apply(
+    agent: string,
+    patterns: readonly string[],
+    ports: readonly number[],
+    internet: boolean,
+  ): Promise<void> {
     const r = await this.docker.exec(this.name(agent), [
       'sh',
       '-c',
@@ -66,6 +97,8 @@ export class WebProxy {
       ...patterns,
       '--',
       ...ports.map(String),
+      '--',
+      internet ? '1' : '0',
     ]);
     if (r.code !== 0) {
       throw new SandboxError(

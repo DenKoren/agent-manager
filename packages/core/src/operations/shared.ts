@@ -81,11 +81,11 @@ export function forwarderSpecs(record: AgentRecord): ForwarderSpec[] {
  * allowlist and their ports are CONNECT ports, so that HTTP(S) clients that
  * use the proxy can reach ALIAS:PORT.
  */
-export function proxyWanted(record: AgentRecord): { patterns: string[]; ports: number[] } {
+export function proxyWanted(record: AgentRecord): { patterns: string[]; ports: number[]; internet: boolean } {
   const patterns = [...record.web];
   for (const g of record.ports) if (!patterns.includes(g.alias)) patterns.push(g.alias);
   const ports = [...new Set(record.ports.map((g) => g.port))].sort((a, b) => a - b);
-  return { patterns, ports };
+  return { patterns, ports, internet: record.internet ?? false };
 }
 
 /** Make the drop zone of the agent ready. Returns issues for workloads that started before the zone. */
@@ -126,7 +126,7 @@ export async function syncForwarder(
 
 export async function syncProxy(ctx: Context, record: AgentRecord): Promise<void> {
   const wanted = proxyWanted(record);
-  await ctx.proxy.apply(record.name, wanted.patterns, wanted.ports);
+  await ctx.proxy.apply(record.name, wanted.patterns, wanted.ports, wanted.internet);
 }
 
 export function message(error: unknown): string {

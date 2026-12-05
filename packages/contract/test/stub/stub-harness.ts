@@ -27,6 +27,9 @@ export function makeStubHarness(): OracleHarness {
     async webReachable(domain) {
       return manager.web(agent, domain);
     },
+    async httpGet(url) {
+      return manager.httpGet(agent, url);
+    },
   });
 
   return {
@@ -69,6 +72,12 @@ export function makeStubHarness(): OracleHarness {
       world.restart();
     },
     web: { allowed: 'allowed.example', denied: 'denied.example' },
+    hostWeb: {
+      async start() {
+        return { port: nextPort++ };
+      },
+      names: world.hostNames,
+    },
     networks: {
       async create() {
         const name = `net-${++counter}`;

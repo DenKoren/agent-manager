@@ -76,7 +76,7 @@ export async function restoreAgent(
   // Web allowlist and the CONNECT ports of the proxy.
   try {
     const proxy = proxyWanted(record);
-    await ctx.proxy.apply(agent, proxy.patterns, proxy.ports);
+    await ctx.proxy.apply(agent, proxy.patterns, proxy.ports, proxy.internet);
   } catch (error) {
     issues.push({ kind: 'web', item: agent, message: message(error) });
   }

@@ -13,7 +13,7 @@ export class Images {
     if (await this.docker.imageExists(this.config.netImage)) return;
     await this.docker.build(
       this.config.netImage,
-      `FROM ${this.config.helperImage}\nRUN apk add --no-cache socat tinyproxy\n`,
+      `FROM ${this.config.helperImage}\nRUN apk add --no-cache socat tinyproxy iptables ip6tables\n`,
     );
   }
 }

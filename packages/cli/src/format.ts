@@ -6,6 +6,7 @@ import type {
   RestoreIssue,
   WorkloadState,
 } from '@agent-manager/contract';
+import type { WorkloadSetup } from '@agent-manager/core';
 import { type Output, paint } from './output.js';
 
 // biome-ignore lint/suspicious/noControlCharactersInRegex: ANSI escape codes.
@@ -53,12 +54,22 @@ export function formatAgents(output: Output, agents: AgentInfo[]): string {
   );
 }
 
-export function formatAgent(output: Output, a: AgentInfo): string {
+export function formatAgent(output: Output, a: AgentInfo, setup: WorkloadSetup): string {
   return [
     `${paint(output, 'bold', 'Agent:')}    ${a.name}`,
     `${paint(output, 'bold', 'Workload:')} ${workload(output, a.workload)}`,
     `${paint(output, 'bold', 'Created:')}  ${a.createdAt}`,
-    `${paint(output, 'bold', 'Access:')}   ${a.mounts} mounts, ${a.ports} ports, ${a.web} web patterns, ${a.networks} networks`,
+    `${paint(output, 'bold', 'Access:')}   ${accessSummary(a)}`,
+    '',
+    paint(output, 'bold', 'Workload setup'),
+    formatSetup(output, setup),
+    '',
+    paint(output, 'bold', 'Start with docker run') +
+      paint(output, 'gray', ` (or: agent-manager run ${a.name} -d IMAGE [COMMAND...])`),
+    formatDockerRun(setup),
+    '',
+    paint(output, 'bold', 'Docker Compose'),
+    formatCompose(setup),
   ].join('\n');
 }
 
@@ -68,22 +79,84 @@ export function formatIssues(output: Output, issues: RestoreIssue[]): string {
     .join('\n');
 }
 
-export function formatPrepare(
-  output: Output,
-  result: PrepareResult,
-  settings: { mountTarget: string; proxyUrl: string },
-): string {
+/** "1 mount", "2 mounts". */
+export function count(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? '' : 's'}`;
+}
+
+/** "2 mounts, 1 port, 0 web patterns, 0 networks". */
+export function accessSummary(a: AgentInfo): string {
+  return [
+    count(a.mounts, 'mount'),
+    count(a.ports, 'port'),
+    count(a.web, 'web pattern'),
+    count(a.networks, 'network'),
+  ].join(', ');
+}
+
+/** Quote a word for a POSIX shell, if necessary. */
+export function shellQuote(word: string): string {
+  return /^[A-Za-z0-9_./:=,@%+-]+$/.test(word) ? word : `'${word.replace(/'/g, `'\\''`)}'`;
+}
+
+/** The facts that a workload container needs, as a short list. */
+export function formatSetup(output: Output, s: WorkloadSetup): string {
+  const label = (text: string) => paint(output, 'bold', text.padEnd(16));
+  return [
+    `  ${label('container name:')}${s.containerName}`,
+    `  ${label('network:')}${s.network} (internal: no internet, no host)`,
+    `  ${label('drop zone:')}${s.dropZone} -> ${s.mountTarget} (bind, propagation rslave)`,
+    `  ${label('web proxy:')}${s.env.HTTPS_PROXY} (container ${s.proxyContainer}; set the proxy variables)`,
+  ].join('\n');
+}
+
+/** The "docker run" flags, one flag on each line. */
+export function formatDockerRun(s: WorkloadSetup, image?: string): string {
+  const pairs: string[] = [];
+  for (let i = 0; i < s.dockerRunArgs.length; i += 2) {
+    pairs.push(`${s.dockerRunArgs[i]} ${shellQuote(s.dockerRunArgs[i + 1] ?? '')}`);
+  }
+  return `docker run -d \\\n  ${pairs.join(' \\\n  ')} \\\n  ${image ?? 'IMAGE'} [COMMAND...]`;
+}
+
+/** A Docker Compose fragment for the workload service. */
+export function formatCompose(s: WorkloadSetup, image?: string): string {
+  return [
+    'services:',
+    `  ${s.containerName}:`,
+    `    image: ${image ?? 'IMAGE  # your image'}`,
+    `    container_name: ${s.containerName}`,
+    '    volumes:',
+    '      - type: bind',
+    `        source: ${s.dropZone}   # a path in the OrbStack VM, not on the Mac`,
+    `        target: ${s.mountTarget}`,
+    '        bind:',
+    '          propagation: rslave',
+    '          create_host_path: false',
+    '    networks: [sandbox]           # the only network of the service',
+    '    environment:',
+    ...Object.entries(s.env).map(([k, v]) => `      ${k}: ${v}`),
+    'networks:',
+    '  sandbox:',
+    `    name: ${s.network}`,
+    '    external: true',
+  ].join('\n');
+}
+
+export function formatPrepare(output: Output, result: PrepareResult, setup: WorkloadSetup): string {
   const a = result.agent;
   const head = result.created
     ? `${paint(output, 'green', 'Created')} agent ${paint(output, 'bold', a.name)}.`
-    : `${paint(output, 'green', 'Prepared')} agent ${paint(output, 'bold', a.name)}: restored ${a.mounts} mounts, ${a.ports} ports, ${a.web} web patterns, ${a.networks} networks.`;
-  const lines = [
-    head,
-    `  drop zone in the workload: ${settings.mountTarget} (bind with propagation rslave)`,
-    `  network:                   the internal sandbox network of the agent`,
-    `  web proxy:                 ${settings.proxyUrl}`,
-  ];
+    : `${paint(output, 'green', 'Prepared')} agent ${paint(output, 'bold', a.name)}: ${accessSummary(a)}. ${result.issues.length ? 'Some items were not restored:' : 'All saved access is in effect.'}`;
+  const lines = [head, formatSetup(output, setup)];
   if (result.issues.length > 0) lines.push(formatIssues(output, result.issues));
+  if (a.workload === 'missing') {
+    lines.push(
+      '',
+      paint(output, 'gray', `Start the workload:  agent-manager run ${a.name} -d IMAGE [COMMAND...]`),
+      paint(output, 'gray', `docker run / compose: agent-manager agents show ${a.name}`),
+    );
+  }
   return lines.join('\n');
 }
 
@@ -122,10 +195,22 @@ export function formatAccess(output: Output, access: NetworkAccess, proxyUrl: st
         ),
   );
   parts.push('');
-  parts.push(paint(output, 'bold', 'Web allowlist') + paint(output, 'gray', ` (proxy ${proxyUrl})`));
+  parts.push(
+    paint(output, 'bold', 'Web allowlist') +
+      paint(output, 'gray', ` (proxy ${proxyUrl}, `) +
+      (access.webActive
+        ? paint(output, 'green', 'running')
+        : paint(output, 'yellow', 'not running: run prepare')) +
+      paint(output, 'gray', ')'),
+  );
+  if (access.internet) {
+    parts.push(
+      `  ${paint(output, 'green', 'internet mode: on')} — all public domains; this computer and private networks are refused`,
+    );
+  }
   parts.push(
     access.web.length === 0
-      ? paint(output, 'gray', '  empty: all domains are refused')
+      ? paint(output, 'gray', access.internet ? '  (allowlist: empty)' : '  empty: all domains are refused')
       : access.web.map((p) => `  ${p}`).join('\n'),
   );
   parts.push('');

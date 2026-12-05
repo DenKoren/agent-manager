@@ -17,6 +17,7 @@ export {
   type ToolkitOf,
 } from './operation.js';
 export type { Settings } from './operations/get-settings.js';
+export type { WorkloadSetup } from './operations/get-workload-setup.js';
 export { createToolkit, operations, type Toolkit } from './operations/index.js';
 export type { NetworkSummary } from './operations/list-networks.js';
 export type { RunAgentInput, RunAgentResult } from './operations/run-agent.js';

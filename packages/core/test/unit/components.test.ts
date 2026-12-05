@@ -119,10 +119,10 @@ describe('forwarders', () => {
 describe('proxy', () => {
   it('replaces the allowlist and the CONNECT ports in one call', async () => {
     const runner = new FakeRunner();
-    await context(runner).proxy.apply('a', ['example.com', 'db'], [443, 5432]);
+    await context(runner).proxy.apply('a', ['example.com', 'db'], [443, 5432], true);
     const args = runner.callsWith(['exec'])[0] ?? [];
     expect(args.slice(0, 2)).toEqual(['exec', 'agm-a-proxy']);
-    expect(args.slice(-5)).toEqual(['example.com', 'db', '--', '443', '5432']);
+    expect(args.slice(-7)).toEqual(['example.com', 'db', '--', '443', '5432', '--', '1']);
   });
 });
 

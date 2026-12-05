@@ -41,9 +41,10 @@ export interface SandboxManager {
 
   /**
    * Remove the agent and all of its access. Fails with AGENT_IN_USE while the
-   * workload exists. Files in host directories are not deleted.
+   * workload exists, unless `force` is true: then the workload is removed too.
+   * Files in host directories are not deleted.
    */
-  deleteAgent(input: { name: string }): Promise<void>;
+  deleteAgent(input: { name: string; force?: boolean }): Promise<void>;
 
   /**
    * Attach a host directory. The default name is the last part of `hostPath`.
@@ -79,6 +80,13 @@ export interface SandboxManager {
 
   /** Remove domain patterns from the web allowlist. Returns the new allowlist. */
   denyWeb(input: { agent: string; patterns: string[] }): Promise<string[]>;
+
+  /**
+   * Turn internet mode on or off. In internet mode, the workload can reach all
+   * public web domains, but not services on the host computer or in private
+   * networks (except through port grants). Off: only the allowlist.
+   */
+  setInternet(input: { agent: string; enabled: boolean }): Promise<NetworkAccess>;
 
   /**
    * Connect the workload to a full network: it can then reach all services on

@@ -11,10 +11,21 @@ export interface AgentRecord {
   ports: PortGrant[];
   web: string[];
   networks: string[];
+  /** Internet mode of the web proxy. Missing in older files: false. */
+  internet?: boolean;
 }
 
 export function newRecord(name: string, now = new Date()): AgentRecord {
-  return { version: 1, name, createdAt: now.toISOString(), mounts: [], ports: [], web: [], networks: [] };
+  return {
+    version: 1,
+    name,
+    createdAt: now.toISOString(),
+    mounts: [],
+    ports: [],
+    web: [],
+    networks: [],
+    internet: false,
+  };
 }
 
 /**
