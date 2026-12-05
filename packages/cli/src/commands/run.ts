@@ -5,7 +5,7 @@ export default defineCommand({
   path: ['run'],
   summary: 'Prepare an agent, then start a new Docker workload for it',
   description:
-    'Prepare the agent (see "agent-manager prepare --help"), then run "docker run" with these additions:\n' +
+    'Prepare the agent (see "agent-manager agent prepare --help"), then run "docker run" with these additions:\n' +
     '--name AGENT, the drop zone mount, the sandbox network and the proxy variables.\n' +
     'All arguments after AGENT go to "docker run" without change.\n' +
     'At the start, the workload has no network access. Grant it with "agent-manager net ...".',

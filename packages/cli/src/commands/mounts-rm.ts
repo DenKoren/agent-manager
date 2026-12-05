@@ -2,7 +2,7 @@ import { paint } from '../output.js';
 import { defineCommand, str } from '../spec.js';
 
 export default defineCommand({
-  path: ['rm'],
+  path: ['mounts', 'rm'],
   summary: 'Detach a directory from an agent',
   args: [
     { name: 'agent', complete: 'agent' },

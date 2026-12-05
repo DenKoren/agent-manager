@@ -57,6 +57,7 @@ export interface CommandSpec {
 export interface GroupSpec {
   name: string;
   summary: string;
+  aliases?: readonly string[];
 }
 
 export function defineCommand(spec: CommandSpec): CommandSpec {

@@ -11,17 +11,21 @@ import { denyPort } from './deny-port.js';
 import { denyWeb } from './deny-web.js';
 import { disconnectNetwork } from './disconnect-network.js';
 import { getAgent } from './get-agent.js';
+import { getAgentStatus } from './get-agent-status.js';
+import { getGuide, listGuides } from './get-guide.js';
 import { getNetworkAccess } from './get-network-access.js';
 import { getSettings } from './get-settings.js';
 import { getWorkloadSetup } from './get-workload-setup.js';
 import { listAgents } from './list-agents.js';
 import { listMounts } from './list-mounts.js';
 import { listNetworks } from './list-networks.js';
+import { openShell } from './open-shell.js';
 import { prepareAgent } from './prepare-agent.js';
 import { removeMount } from './remove-mount.js';
 import { runAgent } from './run-agent.js';
 import { setInternet } from './set-internet.js';
 import { startAgent } from './start-agent.js';
+import { stopAgent } from './stop-agent.js';
 
 /** The registry of all library functions. To add one: write its file, then add it here. */
 export const operations = {
@@ -29,9 +33,12 @@ export const operations = {
   prepareAgent,
   listAgents,
   getAgent,
+  getAgentStatus,
   deleteAgent,
   runAgent,
   startAgent,
+  stopAgent,
+  openShell,
   addMount,
   removeMount,
   listMounts,
@@ -46,6 +53,8 @@ export const operations = {
   listNetworks,
   getSettings,
   getWorkloadSetup,
+  listGuides,
+  getGuide,
 };
 
 /** The library: one async method for each operation. */

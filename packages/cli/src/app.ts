@@ -42,6 +42,7 @@ export function buildProgram(
   const groupCommands = new Map<string, Command>();
   for (const g of groups) {
     const cmd = program.command(g.name).description(g.summary).exitOverride();
+    for (const alias of g.aliases ?? []) cmd.alias(alias);
     groupCommands.set(g.name, cmd);
   }
 

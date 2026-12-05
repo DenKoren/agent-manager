@@ -12,10 +12,22 @@ export default defineCommand({
   summary: 'Make an agent ready: create it, or restore all of its saved access',
   description: prepareDescription,
   args: [{ name: 'agent', complete: 'agent' }],
-  examples: ['agent-manager agents prepare hermes', 'agent-manager prepare hermes && docker compose up -d'],
-  async run(ctx, args) {
+  options: [
+    {
+      flags: '-g, --group <group>',
+      description: 'move the agent to a group (its workload joins the group network)',
+    },
+  ],
+  examples: [
+    'agent-manager agents prepare hermes',
+    'agent-manager agent prepare hermes && docker compose up -d',
+  ],
+  async run(ctx, args, opts) {
     const toolkit = ctx.toolkit();
-    const result = await toolkit.prepareAgent({ name: str(args, 'agent') });
+    const result = await toolkit.prepareAgent({
+      name: str(args, 'agent'),
+      ...(typeof opts.group === 'string' ? { group: opts.group } : {}),
+    });
     const setup = await toolkit.getWorkloadSetup({ name: result.agent.name });
     ctx.print({ ...result, setup }, () => formatPrepare(ctx.output, result, setup));
     return result.issues.length > 0 ? 1 : 0;

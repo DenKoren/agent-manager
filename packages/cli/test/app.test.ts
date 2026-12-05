@@ -25,6 +25,8 @@ const setup = {
 };
 const agentInfo = {
   name: 'hermes',
+  type: 'custom',
+  options: {} as Record<string, string>,
   createdAt: '2026-01-01T00:00:00.000Z',
   workload: 'running' as const,
   mounts: 1,
@@ -61,8 +63,8 @@ describe('CLI', () => {
     const toolkit = fakeToolkit({ listAgents: vi.fn(async () => [agentInfo]) });
     const table = await cli(['agents', 'list'], toolkit);
     expect(table.code).toBe(0);
-    expect(table.out).toMatch(/NAME\s+WORKLOAD\s+MOUNTS/);
-    expect(table.out).toMatch(/hermes\s+running\s+1\s+2/);
+    expect(table.out).toMatch(/NAME\s+TYPE\s+GROUP\s+WORKLOAD\s+MOUNTS/);
+    expect(table.out).toMatch(/hermes\s+custom\s+-\s+running\s+1\s+2/);
 
     const json = await cli(['--json', 'agents', 'ls'], toolkit);
     expect(JSON.parse(json.out)).toEqual([agentInfo]);
@@ -76,7 +78,7 @@ describe('CLI', () => {
       readOnly: true,
       active: true,
     }));
-    const r = await cli(['add', '--ro', 'hermes', '/h/docs', 'refs'], fakeToolkit({ addMount }));
+    const r = await cli(['mount', 'add', '--ro', 'hermes', '/h/docs', 'refs'], fakeToolkit({ addMount }));
     expect(addMount).toHaveBeenCalledWith({
       agent: 'hermes',
       hostPath: '/h/docs',
@@ -131,7 +133,7 @@ describe('CLI', () => {
       created: false,
       issues: [{ kind: 'mount', item: 'docs', message: '/x is not a directory on the host' }],
     }));
-    const r = await cli(['prepare', 'hermes'], fakeToolkit({ prepareAgent }));
+    const r = await cli(['agent', 'prepare', 'hermes'], fakeToolkit({ prepareAgent }));
     expect(r.code).toBe(1);
     expect(r.out).toContain('Prepared agent hermes');
     expect(r.out).toContain("warning: mount 'docs': /x is not a directory on the host");
@@ -163,12 +165,16 @@ describe('CLI', () => {
     expect(make).not.toHaveBeenCalled();
 
     expect((await cli(['nope'])).code).toBe(2);
-    expect((await cli(['add', 'hermes'])).code).toBe(2);
+    expect((await cli(['mount', 'add', 'hermes'])).code).toBe(2);
+    expect((await cli(['mount', 'add', 'hermes', '/h/docs'])).code).toBe(2);
+    const both = await cli(['mount', 'add', '--ro', '--rw', 'hermes', '/h/docs']);
+    expect(both.code).toBe(2);
+    expect(both.err).toContain('give the mode');
   });
 
   it('answers "__complete" from the toolkit', async () => {
     const listAgents = vi.fn(async () => [agentInfo]);
-    const r = await cli(['__complete', '--', 'ls', ''], fakeToolkit({ listAgents }));
+    const r = await cli(['__complete', '--', 'status', ''], fakeToolkit({ listAgents }));
     expect(r.out).toBe('hermes\n:none\n');
   });
 
@@ -239,9 +245,15 @@ describe('review fixes', () => {
   });
 
   it('start reports what it restored', async () => {
-    const startAgent = vi.fn(async () => ({ agent: agentInfo, created: false, issues: [] }));
+    const startAgent = vi.fn(async () => ({
+      prepare: { agent: agentInfo, created: false, issues: [] },
+      created: false,
+      exitCode: 0,
+      output: '',
+    }));
     const r = await cli(['start', 'hermes'], fakeToolkit({ startAgent }));
-    expect(r.out).toBe('Started hermes: 1 mount, 2 ports, 0 web patterns, 0 networks.\n');
+    expect(startAgent).toHaveBeenCalledWith({ name: 'hermes', options: {}, interactive: true });
+    expect(r.out).toContain('Started hermes: 1 mount, 2 ports, 0 web patterns, 0 networks.\n');
   });
 
   it('net ls shows whether the web proxy runs', async () => {
@@ -285,5 +297,140 @@ describe('agents show --compose', () => {
     const r = await cli(['agents', 'show', 'hermes', '--compose', '--image', 'my/img:1']);
     expect(r.out.startsWith('services:\n  hermes:\n    image: my/img:1\n')).toBe(true);
     expect(r.out).not.toContain('Agent:');
+  });
+});
+
+describe('guide', () => {
+  it('lists guides, prints a guide, and prints only the override file', async () => {
+    const listGuides = vi.fn(async () => [{ topic: 'hermes', summary: 'Run hermes' }]);
+    const guide = {
+      topic: 'hermes',
+      title: 'Run hermes',
+      sections: [{ heading: '1. Make the agent', body: 'Text\n$ agent-manager agents create hermes' }],
+      files: { 'docker-compose.override.yml': 'services:\n  gateway: {}\n' },
+    };
+    const getGuide = vi.fn(async () => guide);
+    expect((await cli(['guide'], fakeToolkit({ listGuides }))).out).toMatch(/hermes\s+Run hermes/);
+    const full = await cli(['guide', 'hermes', '--agent', 'h2'], fakeToolkit({ getGuide }));
+    expect(getGuide).toHaveBeenCalledWith({ topic: 'hermes', agent: 'h2' });
+    expect(full.out).toContain('1. Make the agent\n  Text\n  $ agent-manager agents create hermes');
+    expect(full.out).toContain('File: docker-compose.override.yml');
+    expect((await cli(['guide', 'hermes', '--override'], fakeToolkit({ getGuide }))).out).toBe(
+      'services:\n  gateway: {}\n',
+    );
+  });
+});
+
+describe('agent types', () => {
+  const started = (name = 'hermes', exitCode = 0) => ({
+    prepare: { agent: { ...agentInfo, name }, created: true, issues: [] },
+    created: true,
+    exitCode,
+    output: exitCode ? 'compose: no such file' : '',
+  });
+
+  it('agents create TYPE makes the agent with the type as default name, without a start', async () => {
+    const createAgent = vi.fn(async () => ({
+      agent: { ...agentInfo, workload: 'missing' },
+      created: true,
+      issues: [],
+    }));
+    await cli(
+      ['agents', 'create', 'hermes', '--path', '/src/hermes', '--group', 'team'],
+      fakeToolkit({ createAgent }),
+    );
+    expect(createAgent).toHaveBeenCalledWith({
+      type: 'hermes',
+      name: 'hermes',
+      group: 'team',
+      options: { path: '/src/hermes' },
+    });
+  });
+
+  it('agent create TYPE --start makes and starts a new agent', async () => {
+    const startAgent = vi.fn(async () => started('h2'));
+    const r = await cli(
+      ['agent', 'create', 'hermes', '--name', 'h2', '-p', '/src/hermes', '--start'],
+      fakeToolkit({ startAgent }),
+    );
+    expect(startAgent).toHaveBeenCalledWith({
+      type: 'hermes',
+      name: 'h2',
+      options: { path: '/src/hermes' },
+      requireNew: true,
+      interactive: true,
+    });
+    expect(r.out).toContain('Created and started h2');
+  });
+
+  it('start NAME --type makes a new agent; a failed start exits 1', async () => {
+    const startAgent = vi.fn(async () => started('h3', 1));
+    const r = await cli(['start', 'h3', '--type', 'hermes', '--group', 'g'], fakeToolkit({ startAgent }));
+    expect(startAgent).toHaveBeenCalledWith({
+      name: 'h3',
+      type: 'hermes',
+      group: 'g',
+      options: {},
+      interactive: true,
+    });
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('did not start (exit code 1)');
+  });
+
+  it('stop NAME calls stopAgent', async () => {
+    const stopAgent = vi.fn(async () => {});
+    await cli(['stop', 'hermes'], fakeToolkit({ stopAgent }));
+    expect(stopAgent).toHaveBeenCalledWith({ name: 'hermes' });
+  });
+
+  it('status NAME prints the agent, mounts, network access and setup', async () => {
+    const getAgentStatus = vi.fn(async () => ({
+      agent: { ...agentInfo, type: 'hermes', group: 'team', options: { path: '/src/hermes' } },
+      mounts: [{ agent: 'hermes', name: 'proj', hostPath: '/h/proj', readOnly: false, active: true }],
+      network: { agent: 'hermes', ports: [], web: [], webActive: true, internet: true, networks: [] },
+      setup,
+    }));
+    const r = await cli(['status', 'hermes'], fakeToolkit({ getAgentStatus }));
+    expect(r.out).toMatch(/Type:\s+hermes\s+group: team/);
+    expect(r.out).toMatch(/path:\s+\/src\/hermes/);
+    expect(r.out).toMatch(/proj\s+rw\s+attached\s+\/h\/proj/);
+    expect(r.out).toContain('internet mode: on');
+    expect(r.out).toMatch(/network:\s+agm-hermes/);
+  });
+});
+
+describe('shell', () => {
+  it('opens a shell and returns its exit code; arguments after the agent are the command', async () => {
+    const openShell = vi.fn(async () => ({ exitCode: 7 }));
+    const r = await cli(['shell', 'hermes', 'ls', '-la', '--json'], fakeToolkit({ openShell }));
+    expect(r.code).toBe(7);
+    expect(openShell).toHaveBeenCalledWith({ name: 'hermes', tty: false, command: ['ls', '-la', '--json'] });
+  });
+});
+
+describe('mount add mode', () => {
+  it('passes --rw as read-write', async () => {
+    const addMount = vi.fn(async () => ({
+      agent: 'hermes',
+      name: 'p',
+      hostPath: '/h/p',
+      readOnly: false,
+      active: true,
+    }));
+    await cli(['mount', 'add', '--rw', 'hermes', '/h/p'], fakeToolkit({ addMount }));
+    expect(addMount).toHaveBeenCalledWith({
+      agent: 'hermes',
+      hostPath: '/h/p',
+      name: undefined,
+      readOnly: false,
+    });
+  });
+});
+
+describe('ls', () => {
+  it('is a global short form of agents list', async () => {
+    const listAgents = vi.fn(async () => [agentInfo]);
+    const r = await cli(['ls'], fakeToolkit({ listAgents }));
+    expect(r.out).toMatch(/hermes\s+custom\s+-\s+running/);
   });
 });

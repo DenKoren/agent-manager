@@ -1,10 +1,11 @@
 import { stat } from 'node:fs/promises';
 import type { PrepareResult, RestoreIssue } from '@agent-manager/contract';
 import { sameSpec } from '../components/forwarders.js';
-import { type AgentRecord, newRecord } from '../components/state-store.js';
+import type { AgentRecord } from '../components/state-store.js';
 import type { Context } from '../context.js';
 import { defineOperation } from '../operation.js';
 import { assertAgentName } from '../validate.js';
+import { type AgentSpec, newAgentRecord, updateAgentRecord } from './agent-records.js';
 import { agentInfo, ensureNetworking, ensureZone, forwarderSpecs, message, proxyWanted } from './shared.js';
 
 async function isDirectory(path: string): Promise<boolean> {
@@ -24,13 +25,15 @@ export async function restoreAgent(
   ctx: Context,
   record: AgentRecord,
   created: boolean,
+  save = created,
 ): Promise<PrepareResult> {
   const agent = record.name;
   const issues: RestoreIssue[] = [];
 
   issues.push(...(await ensureZone(ctx, agent)));
   const subnet = await ensureNetworking(ctx, agent);
-  if (created) await ctx.state.put(record);
+  if (save) await ctx.state.put(record);
+  const groupNetwork = record.group ? (await ctx.network.ensureGroup(record.group)).name : undefined;
 
   // Directories: attach the missing ones, fix changed ones, detach unknown ones.
   const active = await ctx.zone.list(agent);
@@ -92,6 +95,18 @@ export async function restoreAgent(
         issues.push({ kind: 'network', item: network, message: message(error) });
       }
     }
+    // The group network: connect the workload to its group, disconnect it from other groups.
+    const groups = await ctx.network.groupNetworks();
+    for (const network of container.networks) {
+      if (groups.includes(network) && network !== groupNetwork) await ctx.docker.disconnect(network, agent);
+    }
+    if (groupNetwork && !container.networks.includes(groupNetwork)) {
+      try {
+        await ctx.docker.connect(groupNetwork, agent);
+      } catch (error) {
+        issues.push({ kind: 'network', item: groupNetwork, message: message(error) });
+      }
+    }
     // A running workload that started before the zone cannot see it. Tell the user.
     const mountsZone = container.mounts.some((m) => m.destination === ctx.config.mountTarget);
     if (container.running && mountsZone && !(await ctx.zone.workloadSees(agent, container.pid))) {
@@ -107,12 +122,14 @@ export async function restoreAgent(
   return { agent: agentInfo(record, container), created, issues };
 }
 
-export const prepareAgent = defineOperation<{ name: string }, PrepareResult>({
+export const prepareAgent = defineOperation<AgentSpec, PrepareResult>({
   name: 'prepareAgent',
   summary: 'Make an agent ready: create it, or restore all of its saved access',
-  async run(ctx, { name }) {
-    assertAgentName(name);
-    const existing = await ctx.state.get(name);
-    return restoreAgent(ctx, existing ?? newRecord(name), !existing);
+  async run(ctx, spec) {
+    assertAgentName(spec.name);
+    const existing = await ctx.state.get(spec.name);
+    if (!existing) return restoreAgent(ctx, await newAgentRecord(spec), true);
+    const changed = await updateAgentRecord(existing, spec);
+    return restoreAgent(ctx, existing, false, changed);
   },
 });

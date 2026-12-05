@@ -73,6 +73,9 @@ export function resourceNames(config: SandboxConfig, agent: string) {
     proxy: `${base}-proxy`,
     proxyAlias: `${config.prefix}-proxy`,
     forwarder: (alias: string) => `${base}-fwd-${alias}`,
+    group: (group: string) => `${config.prefix}-group-${group}`,
+    /** Compose project of a workload that the tool starts. */
+    project: base,
     zone: `${config.vmRoot}/${agent}`,
   };
 }

@@ -52,6 +52,8 @@ export interface NetworkAccess {
 
 export interface AgentInfo {
   name: string;
+  /** The group of the agent. The workloads of one group can reach each other. */
+  group?: string;
   createdAt: string;
   workload: WorkloadState;
   mounts: number;

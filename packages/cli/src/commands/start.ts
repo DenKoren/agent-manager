@@ -1,21 +1,34 @@
-import { accessSummary, formatIssues } from '../format.js';
-import { paint } from '../output.js';
-import { defineCommand, str } from '../spec.js';
+import { str as arg, defineCommand } from '../spec.js';
+import { formatStart, startExitCode } from './start-output.js';
+import { agentOptions, str, typeHelp, typeOption, typeOptionValues } from './type-options.js';
 
 export default defineCommand({
   path: ['start'],
-  summary: 'Prepare an agent, then start its stopped workload',
+  summary: 'Restore an agent, then start its workload (with --type: make a new agent)',
   description:
-    'Restore the saved access of the agent, then start its existing workload container.\n' +
-    'Use it after a restart of the computer (or OrbStack) instead of "docker start".',
+    'Restore all saved access of the agent, then start its workload the way its type does it ' +
+    '(hermes: docker compose up; custom: the existing container). Use it after a restart of the ' +
+    'computer or OrbStack.\n' +
+    'If the agent does not exist, give --type to make it. The options change the saved settings.\n' +
+    `Types:\n${typeHelp()}`,
   args: [{ name: 'agent', complete: 'agent' }],
-  async run(ctx, args) {
-    const result = await ctx.toolkit().startAgent({ name: str(args, 'agent') });
-    ctx.print(result, () => {
-      const a = result.agent;
-      const head = `${paint(ctx.output, 'green', 'Started')} ${a.name}: ${accessSummary(a)}.`;
-      return result.issues.length ? `${head}\n${formatIssues(ctx.output, result.issues)}` : head;
+  options: [typeOption, ...agentOptions],
+  examples: [
+    'agent-manager start hermes',
+    'agent-manager start hermes --type hermes --path ~/src/hermes-agent',
+    'agent-manager start hermes-2 --type hermes --group team',
+  ],
+  async run(ctx, args, opts) {
+    const type = str(opts, 'type');
+    const group = str(opts, 'group');
+    const result = await ctx.toolkit().startAgent({
+      name: arg(args, 'agent'),
+      ...(type ? { type } : {}),
+      ...(group ? { group } : {}),
+      options: typeOptionValues(type, opts),
+      interactive: !ctx.json,
     });
-    return result.issues.length > 0 ? 1 : 0;
+    ctx.print(result, () => formatStart(ctx.output, result));
+    return startExitCode(result);
   },
 });

@@ -1,15 +1,5 @@
-import { formatMounts } from '../format.js';
-import { defineCommand, str } from '../spec.js';
+import { defineCommand } from '../spec.js';
+import agentsList from './agents-list.js';
 
-export default defineCommand({
-  path: ['ls'],
-  summary: 'List the directories of an agent',
-  args: [{ name: 'agent', complete: 'agent' }],
-  async run(ctx, args) {
-    const toolkit = ctx.toolkit();
-    const mounts = await toolkit.listMounts({ agent: str(args, 'agent') });
-    const { mountTarget } = await toolkit.getSettings();
-    ctx.print(mounts, () => formatMounts(ctx.output, mounts, mountTarget));
-    return 0;
-  },
-});
+/** Short form of "agents list". */
+export default defineCommand({ ...agentsList, path: ['ls'], aliases: [] });

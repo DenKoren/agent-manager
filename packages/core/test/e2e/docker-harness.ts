@@ -13,7 +13,7 @@ import {
 } from '../../src/index.js';
 
 /** Image of the test workload: Alpine with curl (busybox has nc). */
-export const PROBE_IMAGE = 'agent-manager-test-probe:1';
+export const PROBE_IMAGE = 'agent-manager-test-probe:2';
 
 /** A separate prefix, VM root and state directory, so that tests do not touch real agents. */
 export async function makeTestContext(): Promise<{ ctx: Context; toolkit: Toolkit; stateDir: string }> {
@@ -27,7 +27,7 @@ export async function makeTestContext(): Promise<{ ctx: Context; toolkit: Toolki
 
 export async function ensureProbeImage(ctx: Context): Promise<void> {
   if (await ctx.docker.imageExists(PROBE_IMAGE)) return;
-  await ctx.docker.build(PROBE_IMAGE, `FROM ${DEFAULT_HELPER_IMAGE}\nRUN apk add --no-cache curl\n`);
+  await ctx.docker.build(PROBE_IMAGE, `FROM ${DEFAULT_HELPER_IMAGE}\nRUN apk add --no-cache curl socat\n`);
 }
 
 export function dockerProbe(ctx: Context, agent: string): AgentProbe {
@@ -114,6 +114,22 @@ export async function makeDockerHarness(): Promise<OracleHarness> {
       }
       workloads.add(agent);
       return dockerProbe(ctx, agent);
+    },
+    async startWorkloadService(agent, reply) {
+      await ctx.docker.ok([
+        'exec',
+        '-d',
+        agent,
+        'socat',
+        'TCP-LISTEN:7001,fork,reuseaddr',
+        `SYSTEM:echo ${reply}`,
+      ]);
+      for (let i = 0; i < 20; i++) {
+        const r = await ctx.docker.exec(agent, ['sh', '-c', 'netstat -ltn | grep -q ":7001 "']);
+        if (r.code === 0) break;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      return { host: agent, port: 7001 };
     },
     async stopWorkload(agent) {
       await ctx.docker.stop(agent, 0);

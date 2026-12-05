@@ -46,6 +46,13 @@ export interface OracleHarness {
   /** Start the workload of a prepared agent. */
   startWorkload(agent: string): Promise<AgentProbe>;
 
+  /**
+   * Start a TCP service in the running workload of an agent. It sends `reply`
+   * to each client. Returns the address at which other workloads of the same
+   * group can reach it. Undefined: skip the group checks.
+   */
+  startWorkloadService?(agent: string, reply: string): Promise<{ host: string; port: number }>;
+
   /** Stop the workload of an agent. Saved access stays. */
   stopWorkload(agent: string): Promise<void>;
 

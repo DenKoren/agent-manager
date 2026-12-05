@@ -1,8 +1,7 @@
-import type { AgentInfo } from '@agent-manager/contract';
 import { defineOperation } from '../operation.js';
-import { agentInfo, requireRecord } from './shared.js';
+import { type AgentSummary, agentInfo, requireRecord } from './shared.js';
 
-export const getAgent = defineOperation<{ name: string }, AgentInfo>({
+export const getAgent = defineOperation<{ name: string }, AgentSummary>({
   name: 'getAgent',
   summary: 'Show one agent',
   async run(ctx, { name }) {

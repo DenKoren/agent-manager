@@ -21,28 +21,45 @@ const values = async (...words: string[]) =>
 describe('completion engine', () => {
   it('completes top-level commands and groups', async () => {
     const top = await values('');
-    for (const name of ['agents', 'net', 'prepare', 'run', 'start', 'add', 'rm', 'ls', 'completion']) {
+    for (const name of [
+      'start',
+      'stop',
+      'status',
+      'ls',
+      'run',
+      'agents',
+      'mounts',
+      'net',
+      'guide',
+      'completion',
+    ]) {
       expect(top).toContain(name);
     }
-    expect(await values('a')).toEqual(['agents', 'add']);
+    for (const gone of ['add', 'rm', 'prepare']) expect(top).not.toContain(gone);
+    expect(await values('st')).toEqual(['start', 'stop', 'status']);
   });
 
-  it('completes subcommands of a group', async () => {
+  it('completes subcommands of a group and of its alias', async () => {
     expect(await values('agents', '')).toEqual(['list', 'show', 'create', 'prepare', 'delete']);
+    expect(await values('agent', 'cr')).toEqual(['create']);
+    expect(await values('agent', 'create', '')).toEqual(['custom', 'hermes']);
+    expect(await values('mount', '')).toEqual(['add', 'rm', 'ls']);
     expect(await values('net', 'web')).toEqual(['web-allow', 'web-deny']);
   });
 
   it('completes agent names, and mount names of that agent', async () => {
-    expect(await values('add', 'he')).toEqual(['hermes', 'helper']);
-    expect(await values('rm', 'hermes', '')).toEqual(['docs', 'work']);
-    expect(await values('rm', '--force', 'hermes', 'd')).toEqual(['docs']);
+    expect(await values('mount', 'add', 'he')).toEqual(['hermes', 'helper']);
+    expect(await values('mount', 'rm', 'hermes', '')).toEqual(['docs', 'work']);
+    expect(await values('mount', 'rm', '--force', 'hermes', 'd')).toEqual(['docs']);
   });
 
   it('asks the shell for directories for a host path', async () => {
-    expect((await complete(commands, groups, ['add', 'hermes', ''], source)).directive).toBe('directories');
-    expect((await complete(commands, groups, ['add', '--ro', 'hermes', '~/w'], source)).directive).toBe(
+    expect((await complete(commands, groups, ['mount', 'add', 'hermes', ''], source)).directive).toBe(
       'directories',
     );
+    expect(
+      (await complete(commands, groups, ['mount', 'add', '--ro', 'hermes', '~/w'], source)).directive,
+    ).toBe('directories');
   });
 
   it('completes options and option values', async () => {
@@ -64,7 +81,7 @@ describe('completion engine', () => {
 
   it('gives no candidates when the source fails', async () => {
     const failing = { ...source, agents: async () => Promise.reject(new Error('no docker')) };
-    expect((await complete(commands, groups, ['ls', ''], failing)).candidates).toEqual([]);
+    expect((await complete(commands, groups, ['status', ''], failing)).candidates).toEqual([]);
   });
 
   it('renders "value TAB description" lines and the directive', () => {

@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { MountSpec } from '@agent-manager/contract';
@@ -46,6 +46,15 @@ function fakeContext(stateDir: string) {
       name: (a: string) => `agm-${a}`,
       ensure: vi.fn(async () => ({ name: 'n', internal: true, subnets: ['10.0.0.0/24'], labels: {} })),
       remove: vi.fn(async () => {}),
+      groupName: (g: string) => `agm-group-${g}`,
+      ensureGroup: vi.fn(async (g: string) => ({
+        name: `agm-group-${g}`,
+        internal: true,
+        subnets: [],
+        labels: {},
+      })),
+      groupNetworks: vi.fn(async () => [] as string[]),
+      removeGroup: vi.fn(async () => {}),
     },
     images: { ensureNetImage: vi.fn(async () => {}) },
     proxy: {
@@ -74,6 +83,10 @@ function fakeContext(stateDir: string) {
       network: vi.fn(async (name: string) => ({ name, internal: true, subnets: [], labels: {} })),
       connect: vi.fn(async () => {}),
       disconnect: vi.fn(async () => {}),
+      raw: vi.fn(async (_args: string[], _opts?: unknown) => ({ code: 0, stdout: '', stderr: '' })),
+      start: vi.fn(async () => {}),
+      stop: vi.fn(async () => {}),
+      remove: vi.fn(async () => {}),
     },
   };
   return {
@@ -313,5 +326,157 @@ describe('internet mode', () => {
     expect(fake.ctx.proxy.apply).toHaveBeenLastCalledWith('a', [], [], true);
     await toolkit.setInternet({ agent: 'a', enabled: false });
     expect(fake.ctx.proxy.apply).toHaveBeenLastCalledWith('a', [], [], false);
+  });
+});
+
+describe('guides', () => {
+  it('renders the hermes guide with the names of the agent, also when it does not exist', async () => {
+    const guide = await toolkit.getGuide({ topic: 'hermes', agent: 'h2' });
+    const override = guide.files['docker-compose.override.yml'] ?? '';
+    expect(override).toContain('network_mode: !reset null');
+    expect(override).toContain('source: /srv/agent-manager/h2');
+    expect(override).toContain('name: agm-h2');
+    expect(override).toContain('HTTPS_PROXY=http://agm-proxy:8888');
+    expect(guide.sections.map((s) => s.heading)).toContain('1. Start hermes');
+    await expect(toolkit.getGuide({ topic: 'nope' })).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
+    expect((await toolkit.listGuides()).map((g) => g.topic)).toEqual(['hermes']);
+  });
+});
+
+describe('agent types and groups', () => {
+  it('launches hermes: internet mode for a new agent, override in the state dir, compose up', async () => {
+    const repo = await mkdtemp(join(tmpdir(), 'sbm-hermes-'));
+    try {
+      await writeFile(join(repo, 'docker-compose.yml'), 'services: {}\n');
+      const result = await toolkit.startAgent({
+        type: 'hermes',
+        name: 'h2',
+        group: 'team',
+        options: { path: repo, data: join(repo, 'data') },
+      });
+      expect(result.created).toBe(true);
+      const record = await fake.ctx.state.get('h2');
+      expect(record).toMatchObject({
+        type: 'hermes',
+        group: 'team',
+        internet: true,
+        options: { path: repo },
+      });
+      const [args, opts] = fake.ctx.docker.raw.mock.calls.at(-1) ?? [];
+      expect(args).toEqual([
+        'compose',
+        '--project-directory',
+        repo,
+        '-f',
+        join(repo, 'docker-compose.yml'),
+        '-f',
+        join(dir, 'workloads', 'h2', 'docker-compose.override.yml'),
+        '-p',
+        'agm-h2',
+        'up',
+        '-d',
+        'gateway',
+      ]);
+      expect((opts as { env: Record<string, string> }).env.HERMES_UID).toMatch(/^[0-9]+$/);
+      const override = await readFile(join(dir, 'workloads', 'h2', 'docker-compose.override.yml'), 'utf8');
+      expect(override).toContain('container_name: h2');
+      expect(override).toContain('networks: [sandbox, group]');
+      expect(override).toContain('name: agm-group-team');
+      expect(override).toContain(`source: ${join(repo, 'data')}`);
+      expect(fake.ctx.network.ensureGroup).toHaveBeenCalledWith('team');
+
+      // The second start needs no path; the type cannot change.
+      await toolkit.startAgent({ name: 'h2' });
+      await expect(toolkit.startAgent({ type: 'custom', name: 'h2' })).rejects.toMatchObject({
+        code: 'INVALID_ARGUMENT',
+      });
+    } finally {
+      await rm(repo, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses a hermes agent without a repository', async () => {
+    await expect(toolkit.createAgent({ type: 'hermes', name: 'h' })).rejects.toMatchObject({
+      code: 'INVALID_ARGUMENT',
+    });
+    await expect(toolkit.createAgent({ type: 'nope', name: 'x' })).rejects.toMatchObject({
+      code: 'INVALID_ARGUMENT',
+    });
+  });
+
+  it('a custom agent needs its container to start', async () => {
+    await toolkit.createAgent({ name: 'c' });
+    await expect(toolkit.startAgent({ name: 'c' })).rejects.toMatchObject({ code: 'WORKLOAD_MISSING' });
+  });
+});
+
+describe('older records', () => {
+  it('a record with no type takes the type of its first typed start', async () => {
+    const repo = await mkdtemp(join(tmpdir(), 'sbm-hermes-'));
+    try {
+      await writeFile(join(repo, 'docker-compose.yml'), 'services: {}\n');
+      const old = newRecord('hermes');
+      await fake.ctx.state.put(old);
+      await toolkit.startAgent({
+        name: 'hermes',
+        type: 'hermes',
+        options: { path: repo, data: join(repo, 'data') },
+      });
+      expect((await fake.ctx.state.get('hermes'))?.type).toBe('hermes');
+    } finally {
+      await rm(repo, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('start and status', () => {
+  it('start needs a type for a new agent, and create --start needs a new name', async () => {
+    await expect(toolkit.startAgent({ name: 'nobody' })).rejects.toMatchObject({ code: 'AGENT_NOT_FOUND' });
+    await toolkit.createAgent({ name: 'c' });
+    await expect(toolkit.startAgent({ name: 'c', type: 'custom', requireNew: true })).rejects.toMatchObject({
+      code: 'AGENT_EXISTS',
+    });
+  });
+
+  it('status gives the agent, mounts, network access and setup', async () => {
+    await toolkit.createAgent({ name: 'a', group: 'team' });
+    const status = await toolkit.getAgentStatus({ name: 'a' });
+    expect(status.agent).toMatchObject({ name: 'a', type: 'custom', group: 'team' });
+    expect(status.mounts).toEqual([]);
+    expect(status.network.internet).toBe(false);
+    expect(status.setup.groupNetwork).toBe('agm-group-team');
+  });
+});
+
+describe('shell', () => {
+  const container = (running: boolean) => ({
+    id: 'x',
+    name: 'a',
+    running,
+    status: running ? 'running' : 'exited',
+    pid: 1,
+    labels: {},
+    mounts: [],
+    networks: [],
+  });
+
+  it('refuses a missing or stopped workload', async () => {
+    await toolkit.createAgent({ name: 'a' });
+    await expect(toolkit.openShell({ name: 'a' })).rejects.toMatchObject({ code: 'WORKLOAD_MISSING' });
+    fake.setContainer(container(false));
+    await expect(toolkit.openShell({ name: 'a' })).rejects.toMatchObject({ code: 'WORKLOAD_NOT_RUNNING' });
+  });
+
+  it('runs bash (or sh) in the workload, connected to the terminal', async () => {
+    await toolkit.createAgent({ name: 'a' });
+    fake.setContainer(container(true));
+    fake.ctx.docker.raw.mockResolvedValueOnce({ code: 3, stdout: '', stderr: '' });
+    expect(await toolkit.openShell({ name: 'a', tty: true })).toEqual({ exitCode: 3 });
+    const [args, opts] = fake.ctx.docker.raw.mock.calls.at(-1) ?? [];
+    expect(args?.slice(0, 4)).toEqual(['exec', '-i', '-t', 'a']);
+    expect(args?.at(-1)).toContain('exec bash');
+    expect(opts).toEqual({ inheritStdio: true });
+    await toolkit.openShell({ name: 'a', command: ['ls', '/mnt/dyn'] });
+    expect(fake.ctx.docker.raw.mock.calls.at(-1)?.[0]).toEqual(['exec', '-i', 'a', 'ls', '/mnt/dyn']);
   });
 });

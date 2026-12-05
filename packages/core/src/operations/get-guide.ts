@@ -1,0 +1,40 @@
+import { SandboxError, SandboxErrorCode } from '@agent-manager/contract';
+import type { Guide } from '../guides/guide.js';
+import { guides, guideTopics } from '../guides/index.js';
+import { defineOperation } from '../operation.js';
+import { assertAgentName } from '../validate.js';
+import { workloadSetup } from './get-workload-setup.js';
+
+export interface GuideSummary {
+  topic: string;
+  summary: string;
+}
+
+export const listGuides = defineOperation<void, GuideSummary[]>({
+  name: 'listGuides',
+  summary: 'List the guides for running workloads in a sandbox',
+  async run() {
+    return Object.values(guides).map((g) => ({ topic: g.topic, summary: g.summary }));
+  },
+});
+
+/**
+ * A guide with the real names of the agent (network, drop zone, proxy). The
+ * agent does not need to exist: the guide also tells how to make it.
+ */
+export const getGuide = defineOperation<{ topic: string; agent?: string }, Guide>({
+  name: 'getGuide',
+  summary: 'Show a guide for running a workload in a sandbox',
+  async run(ctx, input) {
+    const guide = guides[input.topic];
+    if (!guide) {
+      throw new SandboxError(
+        SandboxErrorCode.InvalidArgument,
+        `no guide '${input.topic}'. Guides: ${guideTopics.join(', ')}`,
+      );
+    }
+    const agent = assertAgentName(input.agent ?? guide.defaultAgent);
+    const group = (await ctx.state.get(agent))?.group;
+    return guide.render(workloadSetup(ctx, agent, group));
+  },
+});

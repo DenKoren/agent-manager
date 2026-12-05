@@ -1,8 +1,7 @@
-import type { AgentInfo } from '@agent-manager/contract';
 import { defineOperation } from '../operation.js';
-import { agentInfo } from './shared.js';
+import { type AgentSummary, agentInfo } from './shared.js';
 
-export const listAgents = defineOperation<void, AgentInfo[]>({
+export const listAgents = defineOperation<void, AgentSummary[]>({
   name: 'listAgents',
   summary: 'List all agents',
   async run(ctx) {

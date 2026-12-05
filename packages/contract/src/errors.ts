@@ -23,6 +23,8 @@ export const SandboxErrorCode = {
   NetworkNotFound: 'NETWORK_NOT_FOUND',
   /** The operation needs the workload of the agent, but the workload does not exist. */
   WorkloadMissing: 'WORKLOAD_MISSING',
+  /** The operation needs a running workload, but the workload is stopped. */
+  WorkloadNotRunning: 'WORKLOAD_NOT_RUNNING',
   /** The workload started before the agent environment, so it does not see it. Restart the workload. */
   WorkloadStale: 'WORKLOAD_STALE',
   /** The workload is not set up for the sandbox (for example, it does not mount the drop zone). */

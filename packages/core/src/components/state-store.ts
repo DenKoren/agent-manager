@@ -13,6 +13,12 @@ export interface AgentRecord {
   networks: string[];
   /** Internet mode of the web proxy. Missing in older files: false. */
   internet?: boolean;
+  /** Agent type (see "agent-types/"). Missing in older files: "custom". */
+  type?: string;
+  /** Group: the workloads of one group share an internal network. */
+  group?: string;
+  /** Options of the agent type (for example, the hermes-agent directory). */
+  options?: Record<string, string>;
 }
 
 export function newRecord(name: string, now = new Date()): AgentRecord {

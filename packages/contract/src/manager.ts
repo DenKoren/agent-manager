@@ -16,6 +16,10 @@ import type {
  * grants and removes access while the workload runs. A change has an immediate
  * effect, and the workload does not restart.
  *
+ * Agents can belong to a group. The workloads of one group can reach each
+ * other; the workloads of different groups (or with no group) cannot. A group
+ * does not share access: each agent keeps its own grants.
+ *
  * The manager saves all access of each agent. After a host restart,
  * `prepareAgent` restores the saved access.
  *
@@ -25,14 +29,14 @@ import type {
  */
 export interface SandboxManager {
   /** Make a new agent with no access. Fails with AGENT_EXISTS if the name is used. */
-  createAgent(input: { name: string }): Promise<PrepareResult>;
+  createAgent(input: { name: string; group?: string }): Promise<PrepareResult>;
 
   /**
    * Make the agent ready for its workload. If the agent exists, restore all of
    * its saved access. If it does not exist, make it (as `createAgent`).
    * You can call it many times.
    */
-  prepareAgent(input: { name: string }): Promise<PrepareResult>;
+  prepareAgent(input: { name: string; group?: string }): Promise<PrepareResult>;
 
   listAgents(): Promise<AgentInfo[]>;
 

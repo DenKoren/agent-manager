@@ -27,6 +27,7 @@ interface SavedAgent {
   web: string[];
   networks: string[];
   internet: boolean;
+  group?: string;
 }
 
 interface Runtime {
@@ -64,6 +65,8 @@ export class StubWorld {
   readonly saved = new Map<string, SavedAgent>();
   readonly runtime = new Map<string, Runtime>();
   readonly workloads = new Map<string, Workload>();
+  /** Services in workloads, by host name (the agent name). */
+  readonly workloadServices = new Map<string, { agent: string; port: number; reply: string }>();
   /** Names of the host computer. The sandbox never reaches them through the web. */
   readonly hostNames = ['localhost', '127.0.0.1', 'host.example'];
 
@@ -96,6 +99,7 @@ export class StubManager implements SandboxManager {
     return {
       name: a.name,
       createdAt: a.createdAt,
+      ...(a.group ? { group: a.group } : {}),
       workload: w ? (w.running ? 'running' : 'stopped') : 'missing',
       mounts: a.mounts.length,
       ports: a.ports.length,
@@ -104,14 +108,14 @@ export class StubManager implements SandboxManager {
     };
   }
 
-  async createAgent({ name }: { name: string }): Promise<PrepareResult> {
+  async createAgent({ name, group }: { name: string; group?: string }): Promise<PrepareResult> {
     if (!NAME.test(name)) invalid(`incorrect agent name '${name}'`);
     if (this.world.saved.has(name))
       throw new SandboxError(SandboxErrorCode.AgentExists, `agent '${name}' exists`);
-    return this.prepareAgent({ name });
+    return this.prepareAgent({ name, ...(group ? { group } : {}) });
   }
 
-  async prepareAgent({ name }: { name: string }): Promise<PrepareResult> {
+  async prepareAgent({ name, group }: { name: string; group?: string }): Promise<PrepareResult> {
     if (!NAME.test(name)) invalid(`incorrect agent name '${name}'`);
     let agent = this.world.saved.get(name);
     const created = !agent;
@@ -127,6 +131,7 @@ export class StubManager implements SandboxManager {
       };
       this.world.saved.set(name, agent);
     }
+    if (group !== undefined) agent.group = group;
     const issues: RestoreIssue[] = [];
     const rt = this.world.runtimeOf(name);
     for (const m of agent.mounts) {
@@ -297,6 +302,12 @@ export class StubManager implements SandboxManager {
       return grant.target.host === 'localhost'
         ? (this.world.hostServices.get(grant.target.port) ?? null)
         : null;
+    }
+    const target = this.world.workloadServices.get(host);
+    if (target && target.port === port) {
+      const other = this.world.saved.get(target.agent);
+      const running = this.world.workloads.get(target.agent)?.running;
+      if (running && other?.group && other.group === agent.group) return target.reply;
     }
     for (const network of w.networks) {
       const service = this.world.networks.get(network)?.get(host);

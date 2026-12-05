@@ -9,6 +9,8 @@ export interface WorkloadSetup {
   containerName: string;
   /** The internal network of the agent. */
   network: string;
+  /** The internal network of the group of the agent, if it has a group. */
+  groupNetwork?: string;
   /** The drop zone in the OrbStack VM. Bind it at `mountTarget` with propagation rslave. */
   dropZone: string;
   mountTarget: string;
@@ -20,7 +22,7 @@ export interface WorkloadSetup {
   dockerRunArgs: string[];
 }
 
-export function workloadSetup(ctx: Context, name: string): WorkloadSetup {
+export function workloadSetup(ctx: Context, name: string, group?: string): WorkloadSetup {
   const proxy = ctx.proxy.url();
   const noProxy = 'localhost,127.0.0.1';
   const env = {
@@ -33,10 +35,12 @@ export function workloadSetup(ctx: Context, name: string): WorkloadSetup {
   };
   const dropZone = ctx.zone.zonePath(name);
   const network = ctx.network.name(name);
+  const groupNetwork = group ? ctx.network.groupName(group) : undefined;
   return {
     agent: name,
     containerName: name,
     network,
+    ...(groupNetwork ? { groupNetwork } : {}),
     dropZone,
     mountTarget: ctx.config.mountTarget,
     env,
@@ -48,6 +52,7 @@ export function workloadSetup(ctx: Context, name: string): WorkloadSetup {
       `type=bind,src=${dropZone},dst=${ctx.config.mountTarget},bind-propagation=rslave`,
       '--network',
       network,
+      ...(groupNetwork ? ['--network', groupNetwork] : []),
       ...Object.entries(env).flatMap(([k, v]) => ['-e', `${k}=${v}`]),
     ],
   };
@@ -57,7 +62,7 @@ export const getWorkloadSetup = defineOperation<{ name: string }, WorkloadSetup>
   name: 'getWorkloadSetup',
   summary: 'Show what a workload container needs: name, network, drop zone and proxy variables',
   async run(ctx, { name }) {
-    await requireRecord(ctx, name);
-    return workloadSetup(ctx, name);
+    const record = await requireRecord(ctx, name);
+    return workloadSetup(ctx, name, record.group);
   },
 });

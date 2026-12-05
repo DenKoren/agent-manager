@@ -25,9 +25,19 @@ export function workloadState(container: ContainerInfo | null): WorkloadState {
   return container.running ? 'running' : 'stopped';
 }
 
-export function agentInfo(record: AgentRecord, container: ContainerInfo | null): AgentInfo {
+/** Agent information with the type and the group of the agent. */
+export interface AgentSummary extends AgentInfo {
+  type: string;
+  /** Options of the agent type (for example, the hermes-agent directory). */
+  options: Record<string, string>;
+}
+
+export function agentInfo(record: AgentRecord, container: ContainerInfo | null): AgentSummary {
   return {
     name: record.name,
+    type: record.type ?? 'custom',
+    options: { ...record.options },
+    ...(record.group ? { group: record.group } : {}),
     createdAt: record.createdAt,
     workload: workloadState(container),
     mounts: record.mounts.length,

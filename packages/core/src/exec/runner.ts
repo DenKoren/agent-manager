@@ -7,6 +7,10 @@ export interface RunOptions {
   timeoutMs?: number;
   /** Connect the command to the terminal (for interactive commands). The result has no output. */
   inheritStdio?: boolean;
+  /** Working directory of the command. */
+  cwd?: string;
+  /** Extra environment variables. The command also gets the environment of this process. */
+  env?: Record<string, string>;
 }
 
 export interface RunResult {
@@ -27,6 +31,8 @@ export class ProcessRunner implements CommandRunner {
       const child = spawn(command, args, {
         stdio: options.inheritStdio ? 'inherit' : ['pipe', 'pipe', 'pipe'],
         timeout: options.timeoutMs,
+        ...(options.cwd ? { cwd: options.cwd } : {}),
+        ...(options.env ? { env: { ...process.env, ...options.env } } : {}),
       });
       let stdout = '';
       let stderr = '';

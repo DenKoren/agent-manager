@@ -81,6 +81,33 @@ export function agentProperties(s: OracleSuite): void {
       expect((await h.manager.getAgent({ name })).workload).toBe('missing');
     });
 
+    /**
+     * The workloads of one group can reach each other. A workload with no group
+     * (or in another group) cannot reach them.
+     */
+    it('workloads in one group can reach each other, and other workloads cannot', async (ctx) => {
+      const h = s.harness();
+      if (!h.startWorkloadService) {
+        ctx.skip();
+        return;
+      }
+      const group = `g${h.agentName('grp').replace(/[^a-z0-9]/g, '')}`;
+      const one = s.track(h.agentName('group-one'));
+      const two = s.track(h.agentName('group-two'));
+      const outsider = await s.agent('group-out');
+      await h.manager.createAgent({ name: one, group });
+      await h.manager.createAgent({ name: two, group });
+      expect((await h.manager.getAgent({ name: one })).group).toBe(group);
+
+      await h.startWorkload(one);
+      const probeTwo = await h.startWorkload(two);
+      const probeOut = await h.startWorkload(outsider);
+      const service = await h.startWorkloadService(one, 'from-one');
+
+      expect(await probeTwo.tcpRequest(service.host, service.port)).toBe('from-one');
+      expect(await probeOut.tcpRequest(service.host, service.port)).toBeNull();
+    });
+
     /** Names that are not safe for the backend are refused. */
     it('incorrect agent names are refused', async () => {
       const h = s.harness();

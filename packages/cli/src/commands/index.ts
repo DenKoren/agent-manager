@@ -1,12 +1,15 @@
 import type { CommandSpec, GroupSpec } from '../spec.js';
-import add from './add.js';
 import agentsCreate from './agents-create.js';
 import agentsDelete from './agents-delete.js';
 import agentsList from './agents-list.js';
 import agentsPrepare from './agents-prepare.js';
 import agentsShow from './agents-show.js';
 import completion from './completion.js';
+import guide from './guide.js';
 import ls from './ls.js';
+import mountsAdd from './mounts-add.js';
+import mountsLs from './mounts-ls.js';
+import mountsRm from './mounts-rm.js';
 import netAllow from './net-allow.js';
 import netConnect from './net-connect.js';
 import netDeny from './net-deny.js';
@@ -15,30 +18,37 @@ import netInternet from './net-internet.js';
 import netLs from './net-ls.js';
 import netWebAllow from './net-web-allow.js';
 import netWebDeny from './net-web-deny.js';
-import prepare from './prepare.js';
-import rm from './rm.js';
 import run from './run.js';
+import shell from './shell.js';
 import start from './start.js';
+import status from './status.js';
+import stop from './stop.js';
 
-/** Command groups ("agent-manager agents ...", "agent-manager net ..."). */
+/** Command groups (scopes). Each group can have short aliases. */
 export const groups: GroupSpec[] = [
-  { name: 'agents', summary: 'Create, restore, list and delete agents' },
+  { name: 'agents', summary: 'Create, list, show, prepare and delete agents', aliases: ['agent'] },
+  { name: 'mounts', summary: 'Host directories of an agent', aliases: ['mount'] },
   { name: 'net', summary: 'Network access of an agent' },
 ];
 
 /** The registry of all commands. To add one: write its file, then add it here. */
 export const commands: CommandSpec[] = [
+  // Global commands for daily use.
+  start,
+  stop,
+  status,
+  ls,
+  run,
+  shell,
+  // Scoped commands.
   agentsList,
   agentsShow,
   agentsCreate,
   agentsPrepare,
   agentsDelete,
-  prepare,
-  run,
-  start,
-  add,
-  rm,
-  ls,
+  mountsAdd,
+  mountsRm,
+  mountsLs,
   netAllow,
   netDeny,
   netWebAllow,
@@ -47,5 +57,6 @@ export const commands: CommandSpec[] = [
   netConnect,
   netDisconnect,
   netLs,
+  guide,
   completion,
 ];

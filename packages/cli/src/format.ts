@@ -6,7 +6,7 @@ import type {
   RestoreIssue,
   WorkloadState,
 } from '@agent-manager/contract';
-import type { WorkloadSetup } from '@agent-manager/core';
+import type { AgentSummary, WorkloadSetup } from '@agent-manager/core';
 import { type Output, paint } from './output.js';
 
 // biome-ignore lint/suspicious/noControlCharactersInRegex: ANSI escape codes.
@@ -37,14 +37,16 @@ export function workload(output: Output, state: WorkloadState): string {
   return paint(output, style, state);
 }
 
-export function formatAgents(output: Output, agents: AgentInfo[]): string {
+export function formatAgents(output: Output, agents: AgentSummary[]): string {
   if (agents.length === 0)
-    return paint(output, 'gray', 'No agents. Make one with "agent-manager agents create NAME".');
+    return paint(output, 'gray', 'No agents. Make one with "agent-manager agent create TYPE --start".');
   return table(
     output,
-    ['NAME', 'WORKLOAD', 'MOUNTS', 'PORTS', 'WEB', 'NETWORKS'],
+    ['NAME', 'TYPE', 'GROUP', 'WORKLOAD', 'MOUNTS', 'PORTS', 'WEB', 'NETWORKS'],
     agents.map((a) => [
       a.name,
+      a.type,
+      a.group ?? '-',
       workload(output, a.workload),
       String(a.mounts),
       String(a.ports),
@@ -54,12 +56,22 @@ export function formatAgents(output: Output, agents: AgentInfo[]): string {
   );
 }
 
-export function formatAgent(output: Output, a: AgentInfo, setup: WorkloadSetup): string {
+/** Name, type, group, options, workload state and access counts of an agent. */
+export function formatAgentHeader(output: Output, a: AgentSummary): string {
   return [
     `${paint(output, 'bold', 'Agent:')}    ${a.name}`,
+    `${paint(output, 'bold', 'Type:')}     ${a.type}${a.group ? `   group: ${a.group}` : ''}`,
+    ...Object.entries(a.options).map(([k, v]) => `${paint(output, 'bold', `${k}:`.padEnd(10))}${v}`),
     `${paint(output, 'bold', 'Workload:')} ${workload(output, a.workload)}`,
     `${paint(output, 'bold', 'Created:')}  ${a.createdAt}`,
     `${paint(output, 'bold', 'Access:')}   ${accessSummary(a)}`,
+  ].join('\n');
+}
+
+export function formatAgent(output: Output, a: AgentSummary, setup?: WorkloadSetup): string {
+  if (!setup) return formatAgentHeader(output, a);
+  return [
+    formatAgentHeader(output, a),
     '',
     paint(output, 'bold', 'Workload setup'),
     formatSetup(output, setup),
@@ -105,6 +117,7 @@ export function formatSetup(output: Output, s: WorkloadSetup): string {
   return [
     `  ${label('container name:')}${s.containerName}`,
     `  ${label('network:')}${s.network} (internal: no internet, no host)`,
+    ...(s.groupNetwork ? [`  ${label('group network:')}${s.groupNetwork} (the workloads of the group)`] : []),
     `  ${label('drop zone:')}${s.dropZone} -> ${s.mountTarget} (bind, propagation rslave)`,
     `  ${label('web proxy:')}${s.env.HTTPS_PROXY} (container ${s.proxyContainer}; set the proxy variables)`,
   ].join('\n');
@@ -133,13 +146,14 @@ export function formatCompose(s: WorkloadSetup, image?: string): string {
     '        bind:',
     '          propagation: rslave',
     '          create_host_path: false',
-    '    networks: [sandbox]           # the only network of the service',
+    `    networks: ${s.groupNetwork ? '[sandbox, group]' : '[sandbox]'}           # the only networks of the service`,
     '    environment:',
     ...Object.entries(s.env).map(([k, v]) => `      ${k}: ${v}`),
     'networks:',
     '  sandbox:',
     `    name: ${s.network}`,
     '    external: true',
+    ...(s.groupNetwork ? ['  group:', `    name: ${s.groupNetwork}`, '    external: true'] : []),
   ].join('\n');
 }
 

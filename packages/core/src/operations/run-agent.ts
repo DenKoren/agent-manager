@@ -26,7 +26,8 @@ export const runAgent = defineOperation<RunAgentInput, RunAgentResult>({
   async run(ctx, input) {
     assertAgentName(input.name);
     const prepare = await prepareAgent.run(ctx, { name: input.name });
-    const args = ['run', ...workloadSetup(ctx, input.name).dockerRunArgs, ...input.dockerArgs];
+    const group = (await ctx.state.get(input.name))?.group;
+    const args = ['run', ...workloadSetup(ctx, input.name, group).dockerRunArgs, ...input.dockerArgs];
     const result = await ctx.docker.raw(args, { inheritStdio: input.interactive ?? false });
     return { prepare, exitCode: result.code, output: result.stdout.trim() || result.stderr.trim() };
   },

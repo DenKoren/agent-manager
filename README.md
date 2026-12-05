@@ -2,7 +2,7 @@
 
 `agent-manager` gives a sandboxed workload (for example, an AI agent in a Docker container)
 access to host directories and network services **while it runs**. No restart
-is necessary. All access is saved, and `agent-manager prepare` restores it after a
+is necessary. All access is saved, and `agent-manager agent prepare` restores it after a
 restart of the computer.
 
 It is made for [OrbStack](https://orbstack.dev) on macOS.
@@ -10,9 +10,12 @@ It is made for [OrbStack](https://orbstack.dev) on macOS.
 ## Concepts
 
 - **Agent**: a named sandbox for one workload container. The container has the
-  same name as the agent.
+  same name as the agent. Each agent has a **type**: `hermes` (the tool starts it from
+  the hermes-agent repository) or `custom` (you start the container yourself).
+- **Group**: agents with the same `--group` can reach each other's workloads. Without a
+  group, each agent is alone on its own network. A group does not share access or data.
 - **Drop zone**: a directory in the OrbStack VM. The workload mounts it with
-  `rslave` propagation, so that a directory that `agent-manager add` binds into the
+  `rslave` propagation, so that a directory that `agent-manager mount add` binds into the
   zone appears in the workload at once.
 - **Sandbox network**: an internal Docker network for each agent. It has no
   access to the internet, to the host computer or to external DNS.
@@ -22,19 +25,50 @@ It is made for [OrbStack](https://orbstack.dev) on macOS.
 - **Saved state**: one JSON file for each agent in `~/.config/agent-manager/agents/`.
   `prepare` makes the runtime match it.
 
+## Quick start: hermes
+
+```sh
+agent-manager agent create hermes --path ~/src/hermes-agent --start   # make, sandbox and start hermes
+agent-manager mount add --rw hermes ~/work/project       # hermes sees /mnt/dyn/project
+agent-manager status hermes                          # workload, mounts, network access, setup
+agent-manager stop hermes
+agent-manager start hermes                           # after a restart: restore and start
+agent-manager agent create hermes --name hermes-2 --group team --path ~/src/hermes-agent --start
+```
+
+`agent create hermes --start` makes the agent, turns internet mode on, writes a Docker Compose
+override in the state directory and runs `docker compose up -d gateway` in your hermes-agent
+repository. The repository does not change. The path is saved, so `start hermes` needs no
+`--path`. `start NAME --type hermes --path ...` also makes a new agent. Each hermes agent keeps its data in `~/.hermes` (the agent `hermes`) or
+`~/.hermes-<name>`; change it with `--data`. See `agent-manager guide hermes`.
+
+## Commands
+
+| Command                                                                   | What it does                                                               |
+| ------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `start NAME [--type T]`                                                   | Restore the agent and start its workload. With `--type`, make a new agent. |
+| `stop NAME`                                                               | Stop the workload. Its access stays saved.                                 |
+| `status NAME`                                                             | All information about an agent.                                            |
+| `ls`                                                                      | List all agents (short form of `agents list`).                             |
+| `run NAME DOCKER_ARGS...`                                                 | Prepare a custom agent, then `docker run` its workload.                    |
+| `agents list\|show\|create\|prepare\|delete` (or `agent ...`)             | Manage agents.                                                             |
+| `mounts add\|rm\|ls` (or `mount ...`)                                     | Host directories of an agent.                                              |
+| `net allow\|deny\|web-allow\|web-deny\|internet\|connect\|disconnect\|ls` | Network access.                                                            |
+| `guide [TOPIC]`                                                           | Step-by-step guides (for example, `guide hermes`).                         |
+
 ## Usage
 
 ```sh
-agent-manager agents create hermes                      # new agent, no access
-agent-manager net web-allow hermes api.anthropic.com    # grant before the start, if you like
-agent-manager run hermes -d hermes-image                # docker run, in the sandbox
+agent-manager agents create custom --name box            # new agent, no access
+agent-manager net web-allow box api.anthropic.com       # grant before the start, if you like
+agent-manager run box -d my-image                       # docker run, in the sandbox
 
-agent-manager add hermes ~/work/project                 # read-write, at /mnt/dyn/project
-agent-manager add --ro hermes ~/work/docs refs          # read-only, at /mnt/dyn/refs
+agent-manager mount add --rw hermes ~/work/project                # read-write, at /mnt/dyn/project
+agent-manager mount add --ro hermes ~/work/docs refs          # read-only, at /mnt/dyn/refs
 agent-manager net allow hermes localhost:5432           # the workload uses host:5432
 agent-manager net allow --as mcp hermes localhost:3000  # the workload uses mcp:3000
 agent-manager net internet hermes on                    # all web domains, but not this computer
-agent-manager ls hermes
+agent-manager mount ls hermes
 agent-manager net ls hermes
 
 agent-manager agents delete --force hermes              # remove the workload and the agent
@@ -43,6 +77,13 @@ agent-manager agents delete --force hermes              # remove the workload an
 
 All commands: `agent-manager --help`, and `agent-manager <command> --help`. Add `--json`
 (in any position) for machine-readable output.
+
+### Guides
+
+`agent-manager guide` lists step-by-step guides for known workloads. `agent-manager guide hermes`
+shows how to run the hermes agent in a sandbox, with the real names of your agent, and
+`agent-manager guide hermes --override > docker-compose.override.yml` writes the Compose override
+for the hermes-agent repository. The tool does not change compose files itself.
 
 ### Start the workload
 
@@ -115,7 +156,7 @@ forwarder containers usually start again, but the saved state is the reference. 
 
 ```sh
 agent-manager start hermes                              # restore all access, then start the workload
-agent-manager prepare hermes && docker compose up -d    # with Docker Compose
+agent-manager agent prepare hermes && docker compose up -d    # with Docker Compose
 ```
 
 `prepare` attaches the saved directories again, makes missing or changed forwarders again,
@@ -152,6 +193,7 @@ packages/
 
 1. Library: add `packages/core/src/operations/<name>.ts` with `defineOperation(...)`,
    then add it to the registry in `packages/core/src/operations/index.ts`.
+   Guides for workloads are in `packages/core/src/guides/` (registry: `guides/index.ts`).
 2. CLI: add `packages/cli/src/commands/<name>.ts` with `defineCommand(...)`,
    then add it to the registry in `packages/cli/src/commands/index.ts`.
    Help, `--json` and shell completion work automatically.

@@ -61,6 +61,11 @@ export function makeStubHarness(): OracleHarness {
       else world.workloads.set(agent, { running: true, networks: new Set() });
       return probe(agent);
     },
+    async startWorkloadService(agent, reply) {
+      const port = nextPort++;
+      world.workloadServices.set(agent, { agent, port, reply });
+      return { host: agent, port };
+    },
     async stopWorkload(agent) {
       const w = world.workloads.get(agent);
       if (w) w.running = false;

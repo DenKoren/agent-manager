@@ -44,4 +44,42 @@ export class AgentNetwork {
   async remove(agent: string): Promise<void> {
     await this.docker.removeNetwork(this.name(agent));
   }
+
+  groupName(group: string): string {
+    return resourceNames(this.config, '').group(group);
+  }
+
+  /**
+   * Make the internal network of a group if it does not exist. Only the
+   * workloads join it (not the proxies or forwarders), so that one agent
+   * cannot use the proxy or the grants of another agent.
+   */
+  async ensureGroup(group: string): Promise<NetworkInfo> {
+    const name = this.groupName(group);
+    let info = await this.docker.network(name);
+    if (!info) {
+      await this.docker.createNetwork(name, {
+        internal: true,
+        labels: { [`${this.config.labelPrefix}.group`]: group },
+      });
+      info = await this.docker.network(name);
+    }
+    if (!info?.internal) {
+      throw new SandboxError(
+        SandboxErrorCode.BackendFailure,
+        `network ${name} exists, but it is not internal. Remove it, then try again.`,
+      );
+    }
+    return info;
+  }
+
+  /** The group networks that this tool made. */
+  async groupNetworks(): Promise<string[]> {
+    const key = `${this.config.labelPrefix}.group`;
+    return (await this.docker.networks()).filter((n) => key in n.labels).map((n) => n.name);
+  }
+
+  async removeGroup(group: string): Promise<void> {
+    await this.docker.removeNetwork(this.groupName(group));
+  }
 }

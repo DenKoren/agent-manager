@@ -38,13 +38,21 @@ export const GLOBAL_OPTIONS: Candidate[] = [
 interface Node {
   name: string;
   summary: string;
+  aliases?: readonly string[];
   command?: CommandSpec;
   children: Node[];
 }
 
 function tree(commands: readonly CommandSpec[], groups: readonly GroupSpec[]): Node {
   const root: Node = { name: '', summary: '', children: [] };
-  for (const g of groups) root.children.push({ name: g.name, summary: g.summary, children: [] });
+  for (const g of groups) {
+    root.children.push({
+      name: g.name,
+      summary: g.summary,
+      children: [],
+      ...(g.aliases ? { aliases: g.aliases } : {}),
+    });
+  }
   for (const c of commands) {
     if (c.hidden) continue;
     let parent = root;
@@ -59,7 +67,9 @@ function tree(commands: readonly CommandSpec[], groups: readonly GroupSpec[]): N
 }
 
 function matchChild(node: Node, token: string): Node | undefined {
-  return node.children.find((n) => n.name === token || n.command?.aliases?.includes(token));
+  return node.children.find(
+    (n) => n.name === token || n.aliases?.includes(token) || n.command?.aliases?.includes(token),
+  );
 }
 
 function findOption(options: readonly OptionSpec[], token: string): OptionSpec | undefined {
