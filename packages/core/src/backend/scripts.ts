@@ -227,3 +227,36 @@ for i in 1 2 3 4 5 6 7 8 9 10; do
 done
 exit 1
 `;
+
+/** Exit codes of the scripts that run in the workload. */
+export const WorkloadExit = {
+  PathTaken: 20,
+} as const;
+
+/**
+ * Runs in the workload as root. $1 = target (the mount in the drop zone),
+ * $2 = the link path (the host path). Make the parent directories and the
+ * symbolic link. An existing link is replaced; a real file or directory is
+ * not changed (exit PathTaken).
+ */
+export const LINK = `
+if [ -L "$2" ]; then
+  [ "$(readlink "$2")" = "$1" ] && exit 0
+  rm "$2" || exit 1
+elif [ -e "$2" ]; then
+  exit ${WorkloadExit.PathTaken}
+fi
+mkdir -p "$(dirname "$2")" && ln -s "$1" "$2"
+`;
+
+/**
+ * Runs in the workload as root. $1 = the link path, $2 = its target. Remove
+ * the link only if it points to the target, then the empty parent directories.
+ */
+export const UNLINK = `
+if [ -L "$1" ] && [ "$(readlink "$1")" = "$2" ]; then
+  rm "$1"
+  rmdir -p "$(dirname "$1")" 2>/dev/null
+fi
+exit 0
+`;

@@ -164,13 +164,19 @@ export class StubManager implements SandboxManager {
     hostPath: string;
     name?: string;
     readOnly?: boolean;
+    samePath?: boolean;
   }): Promise<MountInfo> {
     const agent = this.require(input.agent);
     if (!this.world.hostDirs.has(input.hostPath)) invalid(`not a directory: ${input.hostPath}`);
     const name = input.name ?? input.hostPath.split('/').at(-1) ?? '';
     if (!/^[^./\t\n][^/\t\n]*$/.test(name)) invalid(`incorrect mount name '${name}'`);
     if (agent.mounts.some((m) => m.name === name)) throw new SandboxError(SandboxErrorCode.MountExists, name);
-    const spec = { name, hostPath: input.hostPath, readOnly: input.readOnly ?? false };
+    const spec = {
+      name,
+      hostPath: input.hostPath,
+      readOnly: input.readOnly ?? false,
+      ...(input.samePath ? { samePath: true } : {}),
+    };
     agent.mounts.push(spec);
     this.world.runtimeOf(agent.name).activeMounts.add(name);
     return { ...spec, agent: agent.name, active: true };
@@ -286,7 +292,17 @@ export class StubManager implements SandboxManager {
   resolveFile(agentName: string, path: string, root: string): { hostPath: string; readOnly: boolean } | null {
     const w = this.world.workloads.get(agentName);
     const agent = this.world.saved.get(agentName);
-    if (!w?.running || !agent || !path.startsWith(`${root}/`)) return null;
+    if (!w?.running || !agent) return null;
+    for (const m of agent.mounts) {
+      if (
+        m.samePath &&
+        path.startsWith(`${m.hostPath}/`) &&
+        this.world.runtimeOf(agentName).activeMounts.has(m.name)
+      ) {
+        return { hostPath: path, readOnly: m.readOnly };
+      }
+    }
+    if (!path.startsWith(`${root}/`)) return null;
     const [name, ...rest] = path.slice(root.length + 1).split('/');
     const mount = agent.mounts.find((m) => m.name === name);
     if (!mount || !this.world.runtimeOf(agentName).activeMounts.has(mount.name)) return null;

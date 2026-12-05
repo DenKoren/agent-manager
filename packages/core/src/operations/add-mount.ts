@@ -10,6 +10,8 @@ export interface AddMountInput {
   hostPath: string;
   name?: string;
   readOnly?: boolean;
+  /** Also make the directory appear at its host path in the workload (with a symbolic link). */
+  samePath?: boolean;
 }
 
 async function hostDirectory(path: string): Promise<string> {
@@ -35,12 +37,26 @@ export const addMount = defineOperation<AddMountInput, MountInfo>({
       );
     }
     const hostPath = await hostDirectory(input.hostPath);
-    const spec = { name, hostPath, readOnly: input.readOnly ?? false };
+    const spec = {
+      name,
+      hostPath,
+      readOnly: input.readOnly ?? false,
+      ...(input.samePath ? { samePath: true } : {}),
+    };
 
     await ensureZone(ctx, record.name);
     const container = await ctx.docker.container(record.name);
     if (container) checkWorkloadMount(ctx, record.name, container);
     await ctx.zone.bind(record.name, spec, container?.running ? container.pid : undefined);
+    // The link needs a running workload. Otherwise, "start" makes it.
+    if (spec.samePath && container?.running) {
+      try {
+        await ctx.links.link(record.name, spec);
+      } catch (error) {
+        await ctx.zone.unbind(record.name, spec.name, true);
+        throw error;
+      }
+    }
 
     record.mounts.push(spec);
     await ctx.state.put(record);

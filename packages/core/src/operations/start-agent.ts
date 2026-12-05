@@ -4,6 +4,7 @@ import { defineOperation } from '../operation.js';
 import { assertAgentName } from '../validate.js';
 import { type AgentSpec, newAgentRecord, updateAgentRecord } from './agent-records.js';
 import { restoreAgent } from './prepare-agent.js';
+import { syncLinks } from './shared.js';
 
 export interface StartAgentInput extends AgentSpec {
   /** Show the output of the start command in the terminal. */
@@ -56,10 +57,12 @@ export const startAgent = defineOperation<StartAgentInput, StartAgentResult>({
       prepare = await restoreAgent(ctx, record, true);
     }
     const result = await agentType(record.type).start(ctx, record, { interactive: interactive ?? false });
+    const issues = [...prepare.issues];
+    if (result.exitCode === 0) issues.push(...(await syncLinks(ctx, record)));
     const agent = {
       ...prepare.agent,
       workload: result.exitCode === 0 ? ('running' as const) : prepare.agent.workload,
     };
-    return { prepare: { ...prepare, agent }, created: !existing, ...result };
+    return { prepare: { ...prepare, agent, issues }, created: !existing, ...result };
   },
 });

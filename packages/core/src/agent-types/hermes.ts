@@ -86,6 +86,7 @@ export const hermesType = defineAgentType({
     path: { description: 'the hermes-agent repository (with docker-compose.yml)', required: true },
     data: { description: 'the hermes data directory (default: ~/.hermes for "hermes", else ~/.hermes-NAME)' },
   },
+  acp: { command: ['/opt/hermes/.venv/bin/hermes-acp'], user: 'hermes' },
   internetByDefault: true,
   async normalize(name, options) {
     if (!options.path) {

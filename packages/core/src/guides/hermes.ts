@@ -62,6 +62,16 @@ export const hermesGuide = defineGuide({
           ].join('\n'),
         },
         {
+          heading: 'Use hermes from an editor (bb and other ACP clients)',
+          body: [
+            'ACP clients start the agent program and talk to it on its standard input and output.',
+            'Give the client this agent command; it runs hermes-acp in the sandbox (no port is opened):',
+            `$ agent-manager acp ${a}`,
+            'The client sends host paths, so attach the project with --same-path:',
+            `$ agent-manager mount add --rw --same-path ${a} ~/work/my-project`,
+          ].join('\n'),
+        },
+        {
           heading: '4. Give services on this computer (MCP servers and others)',
           body: [
             `$ agent-manager net allow --as mcp ${a} localhost:3000   # hermes uses http://mcp:3000`,

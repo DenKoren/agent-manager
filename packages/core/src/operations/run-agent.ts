@@ -3,6 +3,7 @@ import { defineOperation } from '../operation.js';
 import { assertAgentName } from '../validate.js';
 import { workloadSetup } from './get-workload-setup.js';
 import { prepareAgent } from './prepare-agent.js';
+import { syncLinks } from './shared.js';
 
 export interface RunAgentInput {
   name: string;
@@ -29,6 +30,11 @@ export const runAgent = defineOperation<RunAgentInput, RunAgentResult>({
     const group = (await ctx.state.get(input.name))?.group;
     const args = ['run', ...workloadSetup(ctx, input.name, group).dockerRunArgs, ...input.dockerArgs];
     const result = await ctx.docker.raw(args, { inheritStdio: input.interactive ?? false });
+    // A detached workload runs now: make the links of the "same path" mounts.
+    const record = await ctx.state.get(input.name);
+    if (result.code === 0 && record && (await ctx.docker.container(input.name))?.running) {
+      prepare.issues.push(...(await syncLinks(ctx, record)));
+    }
     return { prepare, exitCode: result.code, output: result.stdout.trim() || result.stderr.trim() };
   },
 });

@@ -9,13 +9,17 @@ export const removeMount = defineOperation<{ agent: string; name: string; force?
   async run(ctx, input) {
     const record = await requireRecord(ctx, input.agent);
     assertMountName(input.name);
-    const saved = record.mounts.some((m) => m.name === input.name);
+    const spec = record.mounts.find((m) => m.name === input.name);
+    const saved = spec !== undefined;
     const active = (await ctx.zone.list(record.name)).some((m) => m.name === input.name);
     if (!saved && !active) {
       throw new SandboxError(
         SandboxErrorCode.MountNotFound,
         `agent '${record.name}' has no mount '${input.name}'`,
       );
+    }
+    if (spec?.samePath && (await ctx.docker.container(record.name))?.running) {
+      await ctx.links.unlink(record.name, spec);
     }
     if (active) await ctx.zone.unbind(record.name, input.name, input.force ?? false);
     if (saved) {

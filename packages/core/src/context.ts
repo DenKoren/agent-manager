@@ -6,6 +6,7 @@ import { Forwarders } from './components/forwarders.js';
 import { Images } from './components/images.js';
 import { WebProxy } from './components/proxy.js';
 import { StateStore } from './components/state-store.js';
+import { WorkloadLinks } from './components/workload-links.js';
 import { loadConfig, type SandboxConfig } from './config.js';
 import { type CommandRunner, ProcessRunner } from './exec/runner.js';
 
@@ -20,6 +21,7 @@ export interface Context {
   readonly forwarders: Forwarders;
   readonly images: Images;
   readonly state: StateStore;
+  readonly links: WorkloadLinks;
 }
 
 export interface ContextOptions {
@@ -45,5 +47,6 @@ export function createContext(options: ContextOptions = {}): Context {
     forwarders: new Forwarders(docker, config),
     images: new Images(docker, config),
     state: new StateStore(config.stateDir),
+    links: new WorkloadLinks(docker, config),
   };
 }

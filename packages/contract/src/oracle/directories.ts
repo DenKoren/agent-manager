@@ -73,6 +73,39 @@ export function directoryProperties(s: OracleSuite): void {
       expect(await probe.readFile(`${probe.mountRoot}/${mount.name}/f.txt`)).toBe('early');
     });
 
+    /**
+     * A "same path" directory appears at its host path in the workload, so that
+     * the workload can use the absolute paths of the host. It works for a
+     * running workload and for a workload that starts later. After detach, the
+     * host path gives no access.
+     */
+    it('a same-path directory appears at its host path in the workload', async () => {
+      const h = s.harness();
+      const agent = await s.agent('dir-same');
+      const early = await h.makeHostDir({ 'f.txt': 'early' });
+      await h.manager.addMount({ agent, hostPath: early, name: 'early', readOnly: true, samePath: true });
+      const probe = await h.startWorkload(agent);
+      expect(await probe.readFile(`${early}/f.txt`)).toBe('early');
+      expect(await probe.writeFile(`${early}/x.txt`, 'x')).toBe(false);
+
+      const live = await h.makeHostDir({ 'f.txt': 'live' });
+      const mount = await h.manager.addMount({
+        agent,
+        hostPath: live,
+        name: 'live',
+        readOnly: false,
+        samePath: true,
+      });
+      expect(mount.samePath).toBe(true);
+      expect(await probe.readFile(`${live}/f.txt`)).toBe('live');
+      expect(await probe.writeFile(`${live}/new.txt`, 'new')).toBe(true);
+      expect(await h.readHostFile(`${live}/new.txt`)).toBe('new');
+      expect(await probe.readFile(`${probe.mountRoot}/live/f.txt`)).toBe('live');
+
+      await h.manager.removeMount({ agent, name: 'live' });
+      expect(await probe.readFile(`${live}/f.txt`)).toBeNull();
+    });
+
     /** The default mount name is the last part of the host path. */
     it('the default mount name is the last part of the host path', async () => {
       const h = s.harness();

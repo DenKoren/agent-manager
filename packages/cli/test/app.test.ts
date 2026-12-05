@@ -434,3 +434,33 @@ describe('ls', () => {
     expect(r.out).toMatch(/hermes\s+custom\s+-\s+running/);
   });
 });
+
+describe('same path and acp', () => {
+  it('mount add --same-path passes samePath', async () => {
+    const addMount = vi.fn(async () => ({
+      agent: 'hermes',
+      name: 'p',
+      hostPath: '/h/p',
+      readOnly: false,
+      samePath: true,
+      active: true,
+    }));
+    const r = await cli(['mount', 'add', '--rw', '--same-path', 'hermes', '/h/p'], fakeToolkit({ addMount }));
+    expect(addMount).toHaveBeenCalledWith({
+      agent: 'hermes',
+      hostPath: '/h/p',
+      name: undefined,
+      readOnly: false,
+      samePath: true,
+    });
+    expect(r.out).toBe('/h/p -> hermes:/mnt/dyn/p and /h/p (rw)\n');
+  });
+
+  it('acp runs the ACP program and prints nothing on standard output', async () => {
+    const runAcp = vi.fn(async () => ({ exitCode: 0 }));
+    const r = await cli(['acp', 'hermes'], fakeToolkit({ runAcp }));
+    expect(runAcp).toHaveBeenCalledWith({ name: 'hermes', args: [] });
+    expect(r.out).toBe('');
+    expect(r.code).toBe(0);
+  });
+});

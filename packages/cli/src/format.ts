@@ -184,7 +184,7 @@ export function formatMounts(output: Output, mounts: MountInfo[], mountTarget: s
       m.readOnly ? 'ro' : 'rw',
       m.active ? paint(output, 'green', 'attached') : paint(output, 'yellow', 'saved'),
       m.hostPath,
-      `${mountTarget}/${m.name}`,
+      `${mountTarget}/${m.name}${m.samePath ? ` + ${m.hostPath}` : ''}`,
     ]),
   );
 }

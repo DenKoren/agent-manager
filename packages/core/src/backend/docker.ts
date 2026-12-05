@@ -222,10 +222,21 @@ export class Docker {
   }
 
   /** Run a command in a container and return the raw result. */
-  exec(container: string, command: readonly string[], options?: RunOptions): Promise<RunResult> {
+  exec(
+    container: string,
+    command: readonly string[],
+    options?: RunOptions & { user?: string },
+  ): Promise<RunResult> {
+    const { user, ...runOptions } = options ?? {};
     return this.raw(
-      ['exec', ...(options?.input !== undefined ? ['-i'] : []), container, ...command],
-      options,
+      [
+        'exec',
+        ...(runOptions.input !== undefined ? ['-i'] : []),
+        ...(user ? ['-u', user] : []),
+        container,
+        ...command,
+      ],
+      runOptions,
     );
   }
 

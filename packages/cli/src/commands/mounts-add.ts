@@ -7,7 +7,10 @@ export default defineCommand({
   description:
     'Attach HOST_PATH to the agent. In the workload, it is at <drop zone>/MOUNT_NAME.\n' +
     'The default MOUNT_NAME is the last part of HOST_PATH. The mount is saved and "prepare" restores it.\n' +
-    'Give the mode each time: --ro (read-only) or --rw (read-write). There is no default.',
+    'Give the mode each time: --ro (read-only) or --rw (read-write). There is no default.\n' +
+    'With --same-path, the workload also sees the directory at the same absolute path as the host ' +
+    '(for ACP clients such as bb, which send host paths). It is a symbolic link to the mount: ' +
+    '"realpath" in the workload shows the drop zone path.',
   args: [
     { name: 'agent', complete: 'agent' },
     { name: 'hostPath', complete: 'directory' },
@@ -16,10 +19,15 @@ export default defineCommand({
   options: [
     { flags: '-r, --ro', description: 'read-only: the workload cannot change the files' },
     { flags: '-w, --rw', description: 'read-write: the workload can change and delete the files' },
+    {
+      flags: '-s, --same-path',
+      description: 'also show the directory at its host path in the workload (a symbolic link)',
+    },
   ],
   examples: [
     'agent-manager mount add --rw hermes ~/work/project',
     'agent-manager mount add --ro hermes ~/work/docs refs',
+    'agent-manager mount add --rw --same-path hermes ~/work/project',
   ],
   async run(ctx, args, opts) {
     if ((opts.ro === true) === (opts.rw === true)) {
@@ -34,12 +42,13 @@ export default defineCommand({
       hostPath: str(args, 'hostPath'),
       name: optionalStr(args, 'mountName'),
       readOnly: opts.ro === true,
+      ...(opts.samePath === true ? { samePath: true } : {}),
     });
     const { mountTarget } = await toolkit.getSettings();
     ctx.print(
       mount,
       () =>
-        `${mount.hostPath} -> ${mount.agent}:${mountTarget}/${mount.name} (${mount.readOnly ? 'ro' : 'rw'})`,
+        `${mount.hostPath} -> ${mount.agent}:${mountTarget}/${mount.name}${mount.samePath ? ` and ${mount.hostPath}` : ''} (${mount.readOnly ? 'ro' : 'rw'})`,
     );
     return 0;
   },

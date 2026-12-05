@@ -22,6 +22,11 @@ export interface AgentTypeDefinition {
   summary: string;
   /** Options of the type, by key (for example, "path"). */
   options: Record<string, TypeOption>;
+  /**
+   * The ACP (Agent Client Protocol) program of the agent, if it has one.
+   * Editors such as bb start it and talk to it over its standard input and output.
+   */
+  acp?: { command: string[]; user?: string };
   /** Internet mode of a new agent of this type. */
   internetByDefault: boolean;
   /**

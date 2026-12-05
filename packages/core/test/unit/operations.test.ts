@@ -57,6 +57,10 @@ function fakeContext(stateDir: string) {
       removeGroup: vi.fn(async () => {}),
     },
     images: { ensureNetImage: vi.fn(async () => {}) },
+    links: {
+      link: vi.fn(async (_agent: string, _mount: MountSpec) => {}),
+      unlink: vi.fn(async (_agent: string, _mount: MountSpec) => {}),
+    },
     proxy: {
       url: () => 'http://agm-proxy:8888',
       name: (a: string) => `agm-${a}-proxy`,
@@ -478,5 +482,74 @@ describe('shell', () => {
     expect(opts).toEqual({ inheritStdio: true });
     await toolkit.openShell({ name: 'a', command: ['ls', '/mnt/dyn'] });
     expect(fake.ctx.docker.raw.mock.calls.at(-1)?.[0]).toEqual(['exec', '-i', 'a', 'ls', '/mnt/dyn']);
+  });
+});
+
+describe('same-path mounts and ACP', () => {
+  const running = {
+    id: 'x',
+    name: 'a',
+    running: true,
+    status: 'running',
+    pid: 99,
+    labels: {},
+    mounts: [
+      { source: '/srv/agent-manager/a', destination: '/mnt/dyn', propagation: 'rslave', readWrite: true },
+    ],
+    networks: [],
+  };
+
+  it('links a same-path mount in a running workload; a failed link detaches the mount', async () => {
+    await toolkit.createAgent({ name: 'a' });
+    fake.setContainer(running);
+    const mount = await toolkit.addMount({
+      agent: 'a',
+      hostPath: hostDir,
+      name: 'p',
+      readOnly: false,
+      samePath: true,
+    });
+    expect(mount.samePath).toBe(true);
+    expect(fake.ctx.links.link).toHaveBeenCalledWith(
+      'a',
+      expect.objectContaining({ name: 'p', samePath: true }),
+    );
+
+    fake.ctx.links.link.mockRejectedValueOnce(new Error('path taken'));
+    await expect(
+      toolkit.addMount({ agent: 'a', hostPath: hostDir, name: 'q', samePath: true }),
+    ).rejects.toThrow('path taken');
+    expect(fake.ctx.zone.unbind).toHaveBeenCalledWith('a', 'q', true);
+    expect((await fake.ctx.state.get('a'))?.mounts.map((m) => m.name)).toEqual(['p']);
+
+    await toolkit.removeMount({ agent: 'a', name: 'p' });
+    expect(fake.ctx.links.unlink).toHaveBeenCalledWith('a', expect.objectContaining({ name: 'p' }));
+  });
+
+  it('makes the links again after a start', async () => {
+    await toolkit.createAgent({ name: 'a' });
+    await toolkit.addMount({ agent: 'a', hostPath: hostDir, name: 'p', samePath: true });
+    expect(fake.ctx.links.link).not.toHaveBeenCalled();
+    fake.setContainer({ ...running, running: false });
+    fake.ctx.links.link.mockRejectedValueOnce(new Error('no ln'));
+    const result = await toolkit.startAgent({ name: 'a' });
+    expect(fake.ctx.links.link).toHaveBeenCalledTimes(1);
+    expect(result.prepare.issues.map((i) => [i.kind, i.item])).toEqual([['mount', 'p']]);
+  });
+
+  it('runs the ACP program of the type as its user, and refuses other cases', async () => {
+    await toolkit.createAgent({ name: 'a' });
+    await expect(toolkit.runAcp({ name: 'a' })).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
+    const record = await fake.ctx.state.get('a');
+    if (record) await fake.ctx.state.put({ ...record, type: 'hermes', options: { path: '/x', data: '/y' } });
+    await expect(toolkit.runAcp({ name: 'a' })).rejects.toMatchObject({ code: 'WORKLOAD_MISSING' });
+    fake.setContainer({ ...running, running: false });
+    await expect(toolkit.runAcp({ name: 'a' })).rejects.toMatchObject({ code: 'WORKLOAD_NOT_RUNNING' });
+    fake.setContainer(running);
+    await toolkit.runAcp({ name: 'a', args: ['--verbose'] });
+    expect(fake.ctx.docker.raw.mock.calls.at(-1)).toEqual([
+      ['exec', '-i', '-u', 'hermes', 'a', '/opt/hermes/.venv/bin/hermes-acp', '--verbose'],
+      { inheritStdio: true },
+    ]);
   });
 });

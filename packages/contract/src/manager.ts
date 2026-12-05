@@ -52,10 +52,18 @@ export interface SandboxManager {
 
   /**
    * Attach a host directory. The default name is the last part of `hostPath`.
+   * With `samePath`, the directory also appears at `hostPath` in the workload,
+   * so that the workload can use the same absolute paths as the host.
    * Fails with MOUNT_EXISTS, INVALID_ARGUMENT (the path is not a directory),
    * AGENT_NOT_FOUND or WORKLOAD_STALE.
    */
-  addMount(input: { agent: string; hostPath: string; name?: string; readOnly?: boolean }): Promise<MountInfo>;
+  addMount(input: {
+    agent: string;
+    hostPath: string;
+    name?: string;
+    readOnly?: boolean;
+    samePath?: boolean;
+  }): Promise<MountInfo>;
 
   /** Detach a directory. Fails with MOUNT_NOT_FOUND. `force` detaches a busy directory. */
   removeMount(input: { agent: string; name: string; force?: boolean }): Promise<void>;

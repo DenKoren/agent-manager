@@ -9,6 +9,8 @@ export interface MountSpec {
   hostPath: string;
   /** If true, the workload can read the directory but cannot write it. */
   readOnly: boolean;
+  /** If true, the directory also appears at `hostPath` in the workload (the same path as on the host). */
+  samePath?: boolean;
 }
 
 export interface MountInfo extends MountSpec {

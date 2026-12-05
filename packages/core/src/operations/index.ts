@@ -22,6 +22,7 @@ import { listNetworks } from './list-networks.js';
 import { openShell } from './open-shell.js';
 import { prepareAgent } from './prepare-agent.js';
 import { removeMount } from './remove-mount.js';
+import { runAcp } from './run-acp.js';
 import { runAgent } from './run-agent.js';
 import { setInternet } from './set-internet.js';
 import { startAgent } from './start-agent.js';
@@ -39,6 +40,7 @@ export const operations = {
   startAgent,
   stopAgent,
   openShell,
+  runAcp,
   addMount,
   removeMount,
   listMounts,

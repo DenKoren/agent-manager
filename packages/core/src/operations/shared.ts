@@ -142,3 +142,20 @@ export async function syncProxy(ctx: Context, record: AgentRecord): Promise<void
 export function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
+
+/**
+ * Make the links of the "same path" mounts in the running workload. A new
+ * container has no links, so call this after each start. Returns issues for
+ * the links that could not be made.
+ */
+export async function syncLinks(ctx: Context, record: AgentRecord): Promise<RestoreIssue[]> {
+  const issues: RestoreIssue[] = [];
+  for (const mount of record.mounts.filter((m) => m.samePath)) {
+    try {
+      await ctx.links.link(record.name, mount);
+    } catch (error) {
+      issues.push({ kind: 'mount', item: mount.name, message: message(error) });
+    }
+  }
+  return issues;
+}

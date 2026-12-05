@@ -44,17 +44,19 @@ repository. The repository does not change. The path is saved, so `start hermes`
 
 ## Commands
 
-| Command                                                                   | What it does                                                               |
-| ------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| `start NAME [--type T]`                                                   | Restore the agent and start its workload. With `--type`, make a new agent. |
-| `stop NAME`                                                               | Stop the workload. Its access stays saved.                                 |
-| `status NAME`                                                             | All information about an agent.                                            |
-| `ls`                                                                      | List all agents (short form of `agents list`).                             |
-| `run NAME DOCKER_ARGS...`                                                 | Prepare a custom agent, then `docker run` its workload.                    |
-| `agents list\|show\|create\|prepare\|delete` (or `agent ...`)             | Manage agents.                                                             |
-| `mounts add\|rm\|ls` (or `mount ...`)                                     | Host directories of an agent.                                              |
-| `net allow\|deny\|web-allow\|web-deny\|internet\|connect\|disconnect\|ls` | Network access.                                                            |
-| `guide [TOPIC]`                                                           | Step-by-step guides (for example, `guide hermes`).                         |
+| Command                                                                   | What it does                                                                                   |
+| ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `start NAME [--type T]`                                                   | Restore the agent and start its workload. With `--type`, make a new agent.                     |
+| `stop NAME`                                                               | Stop the workload. Its access stays saved.                                                     |
+| `status NAME`                                                             | All information about an agent.                                                                |
+| `ls`                                                                      | List all agents (short form of `agents list`).                                                 |
+| `shell NAME [COMMAND...]`                                                 | Open bash in the running workload (or run a command).                                          |
+| `acp NAME`                                                                | Run the ACP program of the agent on stdin/stdout (agent command for bb and other ACP clients). |
+| `run NAME DOCKER_ARGS...`                                                 | Prepare a custom agent, then `docker run` its workload.                                        |
+| `agents list\|show\|create\|prepare\|delete` (or `agent ...`)             | Manage agents.                                                                                 |
+| `mounts add\|rm\|ls` (or `mount ...`)                                     | Host directories of an agent.                                                                  |
+| `net allow\|deny\|web-allow\|web-deny\|internet\|connect\|disconnect\|ls` | Network access.                                                                                |
+| `guide [TOPIC]`                                                           | Step-by-step guides (for example, `guide hermes`).                                             |
 
 ## Usage
 
@@ -134,6 +136,18 @@ The workload reaches the web only through its proxy, and only the domains in the
 Package managers need their mirrors too, for example `dl-cdn.alpinelinux.org` (apk),
 `deb.debian.org` (apt), `pypi.org` and `files.pythonhosted.org` (pip), `registry.npmjs.org` (npm).
 A refused domain gives `403 Filtered`; tools can show other errors (apk: "no such package").
+
+### Editors with ACP (bb and others)
+
+ACP clients start the agent program themselves and talk to it on its standard input and output.
+Use `agent-manager acp hermes` as the agent command: it runs `hermes-acp` in the sandboxed
+container, and no port is opened. ACP clients send host paths (for example, the project folder),
+so attach such folders with `--same-path`: the workload then also sees them at the host path,
+through a symbolic link to the mount.
+
+```sh
+agent-manager mount add --rw --same-path hermes ~/work/project
+```
 
 ### Internet mode
 

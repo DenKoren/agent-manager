@@ -1,4 +1,5 @@
 import type { CommandSpec, GroupSpec } from '../spec.js';
+import acp from './acp.js';
 import agentsCreate from './agents-create.js';
 import agentsDelete from './agents-delete.js';
 import agentsList from './agents-list.js';
@@ -40,6 +41,7 @@ export const commands: CommandSpec[] = [
   ls,
   run,
   shell,
+  acp,
   // Scoped commands.
   agentsList,
   agentsShow,
