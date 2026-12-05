@@ -4,7 +4,7 @@
  * ":directories".
  */
 
-export const SHELLS = ['bash', 'fish'] as const;
+export const SHELLS = ['bash', 'zsh', 'fish'] as const;
 export type Shell = (typeof SHELLS)[number];
 
 function bash(program: string): string {
@@ -43,6 +43,43 @@ complete -F ${fn} ${program}
 `;
 }
 
+function zsh(program: string): string {
+  const fn = `_${program.replace(/[^A-Za-z0-9_]/g, '_')}_complete`;
+  return `#compdef ${program}
+# zsh completion for ${program}. Add to ~/.zshrc (after compinit):  source <(${program} completion zsh)
+# Or save it as _${program} in a directory of $fpath.
+${fn}() {
+  local -a out values
+  local directive line
+  out=("\${(@f)$(${program} __complete -- "\${(@)words[2,CURRENT]}" 2>/dev/null)}")
+  directive=\${out[-1]}
+  [[ -n $directive ]] || return 1
+  out[-1]=()
+  case $directive in
+    :directories) _path_files -/ ;;
+    :files) _files ;;
+    *)
+      for line in "\${out[@]}"; do
+        [[ -n $line ]] || continue
+        if [[ $line == *$'\\t'* ]]; then
+          values+=("\${\${line%%$'\\t'*}//:/\\\\:}:\${line#*$'\\t'}")
+        else
+          values+=("\${line//:/\\\\:}")
+        fi
+      done
+      (( \${#values} )) || return 1
+      _describe -t values value values
+      ;;
+  esac
+}
+if [[ \${zsh_eval_context[-1]} == loadautofunc ]]; then
+  ${fn} "$@"
+else
+  compdef ${fn} ${program}
+fi
+`;
+}
+
 function fish(program: string): string {
   const fn = `__${program.replace(/[^A-Za-z0-9_]/g, '_')}_complete`;
   return `# fish completion for ${program}. Install:  ${program} completion fish > ~/.config/fish/completions/${program}.fish
@@ -71,6 +108,8 @@ export function completionScript(shell: Shell, program = 'agent-manager'): strin
   switch (shell) {
     case 'bash':
       return bash(program);
+    case 'zsh':
+      return zsh(program);
     case 'fish':
       return fish(program);
     default:

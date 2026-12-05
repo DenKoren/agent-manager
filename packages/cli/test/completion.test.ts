@@ -103,7 +103,18 @@ describe('completion scripts', () => {
     }
   });
 
-  it.skipIf(!hasFish())('the fish script has correct syntax', () => {
+  it.skipIf(!has('zsh'))('the zsh script has correct syntax', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'agm-zsh-'));
+    try {
+      const file = join(dir, 'c.zsh');
+      writeFileSync(file, completionScript('zsh'));
+      execFileSync('zsh', ['-n', file]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it.skipIf(!has('fish'))('the fish script has correct syntax', () => {
     const dir = mkdtempSync(join(tmpdir(), 'agm-fish-'));
     try {
       const file = join(dir, 'c.fish');
@@ -115,9 +126,9 @@ describe('completion scripts', () => {
   });
 });
 
-function hasFish(): boolean {
+function has(shell: string): boolean {
   try {
-    execFileSync('fish', ['--version']);
+    execFileSync(shell, ['--version']);
     return true;
   } catch {
     return false;

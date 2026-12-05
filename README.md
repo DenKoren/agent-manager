@@ -181,6 +181,7 @@ cannot restore (for example, a deleted host directory) and restores all others.
 
 ```sh
 eval "$(agent-manager completion bash)"                               # bash: add to ~/.bashrc
+source <(agent-manager completion zsh)                                # zsh: add to ~/.zshrc, after compinit
 agent-manager completion fish > ~/.config/fish/completions/agent-manager.fish   # fish
 ```
 

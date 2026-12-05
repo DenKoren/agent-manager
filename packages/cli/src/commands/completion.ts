@@ -6,6 +6,7 @@ export default defineCommand({
   summary: 'Print the shell completion script',
   description:
     'bash: add  eval "$(agent-manager completion bash)"  to ~/.bashrc\n' +
+    'zsh:  add  source <(agent-manager completion zsh)  to ~/.zshrc, after compinit\n' +
     'fish: run  agent-manager completion fish > ~/.config/fish/completions/agent-manager.fish',
   args: [{ name: 'shell', complete: SHELLS }],
   async run(ctx, args) {
