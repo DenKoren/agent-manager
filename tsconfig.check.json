@@ -1,0 +1,20 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "composite": false,
+    "noEmit": true,
+    "declaration": false,
+    "declarationMap": false,
+    "paths": {
+      "@agent-manager/contract": ["./packages/contract/src/index.ts"],
+      "@agent-manager/contract/oracle": ["./packages/contract/src/oracle/index.ts"],
+      "@agent-manager/core": ["./packages/core/src/index.ts"]
+    }
+  },
+  "include": [
+    "packages/*/src/**/*.ts",
+    "packages/*/test/**/*.ts",
+    "packages/*/vitest.config.ts",
+    "vitest.config.ts"
+  ]
+}

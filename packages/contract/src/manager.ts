@@ -1,0 +1,92 @@
+import type {
+  AgentInfo,
+  ConnectResult,
+  MountInfo,
+  NetworkAccess,
+  PortGrant,
+  PortTarget,
+  PrepareResult,
+} from './types.js';
+
+/**
+ * The agent manager.
+ *
+ * An agent is a named sandbox for one workload. At the start, the workload has
+ * no access to host directories, host services or the internet. The manager
+ * grants and removes access while the workload runs. A change has an immediate
+ * effect, and the workload does not restart.
+ *
+ * The manager saves all access of each agent. After a host restart,
+ * `prepareAgent` restores the saved access.
+ *
+ * All methods take one object argument, so that a user interface can call
+ * them with named values. Errors are `SandboxError` objects with a code from
+ * `SandboxErrorCode`.
+ */
+export interface SandboxManager {
+  /** Make a new agent with no access. Fails with AGENT_EXISTS if the name is used. */
+  createAgent(input: { name: string }): Promise<PrepareResult>;
+
+  /**
+   * Make the agent ready for its workload. If the agent exists, restore all of
+   * its saved access. If it does not exist, make it (as `createAgent`).
+   * You can call it many times.
+   */
+  prepareAgent(input: { name: string }): Promise<PrepareResult>;
+
+  listAgents(): Promise<AgentInfo[]>;
+
+  /** Fails with AGENT_NOT_FOUND. */
+  getAgent(input: { name: string }): Promise<AgentInfo>;
+
+  /**
+   * Remove the agent and all of its access. Fails with AGENT_IN_USE while the
+   * workload exists. Files in host directories are not deleted.
+   */
+  deleteAgent(input: { name: string }): Promise<void>;
+
+  /**
+   * Attach a host directory. The default name is the last part of `hostPath`.
+   * Fails with MOUNT_EXISTS, INVALID_ARGUMENT (the path is not a directory),
+   * AGENT_NOT_FOUND or WORKLOAD_STALE.
+   */
+  addMount(input: { agent: string; hostPath: string; name?: string; readOnly?: boolean }): Promise<MountInfo>;
+
+  /** Detach a directory. Fails with MOUNT_NOT_FOUND. `force` detaches a busy directory. */
+  removeMount(input: { agent: string; name: string; force?: boolean }): Promise<void>;
+
+  listMounts(input: { agent: string }): Promise<MountInfo[]>;
+
+  /**
+   * Grant access to one TCP port. The workload connects to `alias:port`.
+   * Defaults: alias "host" for a service on the host computer ("localhost"),
+   * else the first part of the target host; port is the target port.
+   * Fails with GRANT_CONFLICT or INVALID_ARGUMENT.
+   */
+  allowPort(input: {
+    agent: string;
+    target: PortTarget;
+    alias?: string;
+    port?: number;
+    networks?: string[];
+  }): Promise<PortGrant>;
+
+  /** Remove a port grant. Without `port`, remove all ports of the alias. Fails with GRANT_NOT_FOUND. */
+  denyPort(input: { agent: string; alias: string; port?: number }): Promise<void>;
+
+  /** Add domain patterns to the web allowlist. Returns the new allowlist. */
+  allowWeb(input: { agent: string; patterns: string[] }): Promise<string[]>;
+
+  /** Remove domain patterns from the web allowlist. Returns the new allowlist. */
+  denyWeb(input: { agent: string; patterns: string[] }): Promise<string[]>;
+
+  /**
+   * Connect the workload to a full network: it can then reach all services on
+   * it. Fails with NETWORK_NOT_FOUND or WORKLOAD_MISSING.
+   */
+  connectNetwork(input: { agent: string; network: string }): Promise<ConnectResult>;
+
+  disconnectNetwork(input: { agent: string; network: string }): Promise<void>;
+
+  getNetworkAccess(input: { agent: string }): Promise<NetworkAccess>;
+}

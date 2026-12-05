@@ -1,0 +1,17 @@
+{
+  "name": "@agent-manager/cli",
+  "version": "0.1.0",
+  "description": "Command line interface of the agent manager.",
+  "type": "module",
+  "bin": {
+    "agent-manager": "./dist/main.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@agent-manager/contract": "workspace:*",
+    "@agent-manager/core": "workspace:*",
+    "commander": "15.1.0"
+  }
+}

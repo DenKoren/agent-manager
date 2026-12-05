@@ -1,0 +1,51 @@
+import { spawn } from 'node:child_process';
+
+export interface RunOptions {
+  /** Text for the standard input of the command. */
+  input?: string;
+  /** Time limit in milliseconds. */
+  timeoutMs?: number;
+  /** Connect the command to the terminal (for interactive commands). The result has no output. */
+  inheritStdio?: boolean;
+}
+
+export interface RunResult {
+  code: number;
+  stdout: string;
+  stderr: string;
+}
+
+/** Runs external commands. Tests replace it with a fake. */
+export interface CommandRunner {
+  run(command: string, args: readonly string[], options?: RunOptions): Promise<RunResult>;
+}
+
+/** Runs commands as child processes. It never throws: errors are in the result. */
+export class ProcessRunner implements CommandRunner {
+  run(command: string, args: readonly string[], options: RunOptions = {}): Promise<RunResult> {
+    return new Promise((resolve) => {
+      const child = spawn(command, args, {
+        stdio: options.inheritStdio ? 'inherit' : ['pipe', 'pipe', 'pipe'],
+        timeout: options.timeoutMs,
+      });
+      let stdout = '';
+      let stderr = '';
+      child.stdout?.on('data', (chunk: Buffer) => {
+        stdout += chunk.toString();
+      });
+      child.stderr?.on('data', (chunk: Buffer) => {
+        stderr += chunk.toString();
+      });
+      child.on('error', (error: NodeJS.ErrnoException) => {
+        resolve({ code: error.code === 'ENOENT' ? 127 : 1, stdout, stderr: `${command}: ${error.message}` });
+      });
+      child.on('close', (code, signal) => {
+        resolve({ code: code ?? (signal ? 128 : 1), stdout, stderr });
+      });
+      if (child.stdin) {
+        if (options.input !== undefined) child.stdin.end(options.input);
+        else child.stdin.end();
+      }
+    });
+  }
+}

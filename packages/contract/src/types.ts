@@ -1,0 +1,77 @@
+/** State of the workload (the process or container) of an agent. */
+export type WorkloadState = 'running' | 'stopped' | 'missing';
+
+/** A host directory that is attached to an agent. */
+export interface MountSpec {
+  /** Name of the mount. The directory appears at `<mount root>/<name>` in the workload. */
+  name: string;
+  /** Absolute path of the directory on the host. */
+  hostPath: string;
+  /** If true, the workload can read the directory but cannot write it. */
+  readOnly: boolean;
+}
+
+export interface MountInfo extends MountSpec {
+  agent: string;
+  /** True if the mount is attached now. False if it is saved but not attached (for example, after a host restart). */
+  active: boolean;
+}
+
+/** A TCP service. The host "localhost" is the host computer of the sandbox. */
+export interface PortTarget {
+  host: string;
+  port: number;
+}
+
+/** Access of an agent to one TCP port. The workload connects to `alias:port`. */
+export interface PortGrant {
+  alias: string;
+  port: number;
+  target: PortTarget;
+  /** Extra networks that are necessary to reach the target. */
+  networks: string[];
+}
+
+export interface PortGrantInfo extends PortGrant {
+  /** True if the grant works now. */
+  active: boolean;
+}
+
+export interface NetworkAccess {
+  agent: string;
+  ports: PortGrantInfo[];
+  /** Domain patterns that the agent can reach through its web proxy. */
+  web: string[];
+  /** Full networks that the workload is connected to (other than its sandbox network). */
+  networks: string[];
+}
+
+export interface AgentInfo {
+  name: string;
+  createdAt: string;
+  workload: WorkloadState;
+  mounts: number;
+  ports: number;
+  web: number;
+  networks: number;
+}
+
+/** A saved item that could not be restored. */
+export interface RestoreIssue {
+  kind: 'mount' | 'port' | 'web' | 'network' | 'environment';
+  item: string;
+  message: string;
+}
+
+export interface PrepareResult {
+  agent: AgentInfo;
+  /** True if the agent did not exist before. */
+  created: boolean;
+  issues: RestoreIssue[];
+}
+
+export interface ConnectResult {
+  network: string;
+  /** False if the network has access to the internet. */
+  internal: boolean;
+}

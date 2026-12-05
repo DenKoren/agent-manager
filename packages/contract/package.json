@@ -1,0 +1,27 @@
+{
+  "name": "@agent-manager/contract",
+  "version": "0.1.0",
+  "description": "Contract of the agent manager: the interface, its abstract properties and the oracle tests that check them.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./oracle": {
+      "types": "./dist/oracle/index.d.ts",
+      "default": "./dist/oracle/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "peerDependencies": {
+    "vitest": ">=5"
+  },
+  "peerDependenciesMeta": {
+    "vitest": {
+      "optional": true
+    }
+  }
+}
