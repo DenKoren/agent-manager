@@ -623,6 +623,41 @@ describe('same-path mounts and ACP', () => {
     expect(result.prepare.issues.map((i) => [i.kind, i.item])).toEqual([['mount', 'p']]);
   });
 
+  it('acp --auto-mount attaches the host directory of a session and makes a temporary one', async () => {
+    await toolkit.createAgent({ name: 'a', commands: { acp: 'x acp', user: 'app' } });
+    fake.setContainer(running);
+    // A project outside the temporary directories (they get an empty directory instead).
+    const project = await mkdtemp(join(process.cwd(), '.agm-test-'));
+    const sent: string[] = [];
+    fake.ctx.docker.raw.mockImplementationOnce(async (_args: string[], opts?: unknown) => {
+      const transform = (opts as { transformInput: (l: string) => Promise<string> }).transformInput;
+      for (const cwd of [project, '/tmp/probe', project]) {
+        sent.push(
+          await transform(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'session/new', params: { cwd } })),
+        );
+      }
+      sent.push(await transform('not json'));
+      return { code: 0, stdout: '', stderr: '' };
+    });
+    const ok = vi.fn(async (_args: string[]) => '');
+    (fake.ctx.docker as unknown as { ok: typeof ok }).ok = ok;
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    try {
+      expect(await toolkit.runAcp({ name: 'a', autoMount: true })).toEqual({ exitCode: 0 });
+    } finally {
+      stderr.mockRestore();
+      await rm(project, { recursive: true, force: true });
+    }
+    expect(sent.at(-1)).toBe('not json');
+    const record = await fake.ctx.state.get('a');
+    expect(record?.mounts).toHaveLength(1);
+    expect(record?.mounts[0]).toMatchObject({ readOnly: false, samePath: true });
+    expect(ok).toHaveBeenCalledTimes(1);
+    expect(ok.mock.calls[0]?.[0]).toEqual(
+      expect.arrayContaining(['exec', '-u', '0', 'a', '/tmp/probe', 'app']),
+    );
+  });
+
   it('runs the ACP program of the type as its user, and refuses other cases', async () => {
     await toolkit.createAgent({ name: 'a' });
     await expect(toolkit.runAcp({ name: 'a' })).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });

@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
 
 export interface RunOptions {
   /** Text for the standard input of the command. */
@@ -11,6 +12,11 @@ export interface RunOptions {
   cwd?: string;
   /** Extra environment variables. The command also gets the environment of this process. */
   env?: Record<string, string>;
+  /**
+   * Like `inheritStdio`, but each line of the standard input of this process
+   * goes through this function before the command gets it (in the same order).
+   */
+  transformInput?: (line: string) => Promise<string>;
 }
 
 export interface RunResult {
@@ -29,7 +35,11 @@ export class ProcessRunner implements CommandRunner {
   run(command: string, args: readonly string[], options: RunOptions = {}): Promise<RunResult> {
     return new Promise((resolve) => {
       const child = spawn(command, args, {
-        stdio: options.inheritStdio ? 'inherit' : ['pipe', 'pipe', 'pipe'],
+        stdio: options.transformInput
+          ? ['pipe', 'inherit', 'inherit']
+          : options.inheritStdio
+            ? 'inherit'
+            : ['pipe', 'pipe', 'pipe'],
         timeout: options.timeoutMs,
         ...(options.cwd ? { cwd: options.cwd } : {}),
         ...(options.env ? { env: { ...process.env, ...options.env } } : {}),
@@ -48,7 +58,21 @@ export class ProcessRunner implements CommandRunner {
       child.on('close', (code, signal) => {
         resolve({ code: code ?? (signal ? 128 : 1), stdout, stderr });
       });
-      if (child.stdin) {
+      const transform = options.transformInput;
+      if (child.stdin && transform) {
+        const stdin = child.stdin;
+        let queue = Promise.resolve();
+        const lines = createInterface({ input: process.stdin, crlfDelay: Number.POSITIVE_INFINITY });
+        lines.on('line', (line) => {
+          queue = queue.then(async () => {
+            stdin.write(`${await transform(line)}\n`);
+          });
+        });
+        lines.on('close', () => {
+          void queue.then(() => stdin.end());
+        });
+        stdin.on('error', () => lines.close());
+      } else if (child.stdin) {
         if (options.input !== undefined) child.stdin.end(options.input);
         else child.stdin.end();
       }

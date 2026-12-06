@@ -183,6 +183,15 @@ through a symbolic link to the mount.
 agent-manager mount add --rw --same-path hermes ~/work/project
 ```
 
+With `acp --auto-mount hermes`, the tool does this for you. It reads the session requests of the
+client (`session/new`, `session/load`, `session/resume`, `session/fork`). A host directory of a
+session that the workload cannot see is attached read-write at its host path (a saved mount, so
+`mount ls` shows it and `mount rm` removes it). A temporary path (for example, the directory where
+bb asks for the list of models) or a missing path becomes an empty directory in the workload.
+Without this, hermes refuses the session ("must be an absolute path to an existing directory"),
+and bb shows `invalid_params`. Opening a project in the editor then gives the agent write
+access to it.
+
 `agent-manager shell hermes hermes acp` does the same as `agent-manager acp hermes`. `shell` runs
 commands as the workload user (for hermes: `hermes`) and prints nothing on standard output.
 In bb, add the agent with `bb plugin config provider-acp set customAgents '<json>'`. The id
@@ -195,7 +204,7 @@ Use absolute paths, because bb does not start the command from your shell:
     "id": "hermes-agent",
     "displayName": "Hermes (sandbox)",
     "command": "/path/to/node",
-    "args": ["/path/to/agent-manager/packages/cli/dist/main.js", "shell", "hermes", "hermes", "acp"],
+    "args": ["/path/to/agent-manager/packages/cli/dist/main.js", "acp", "--auto-mount", "hermes"],
     "env": { "PATH": "/Users/me/.orbstack/bin:/usr/local/bin:/usr/bin:/bin" }
   }
 ]
