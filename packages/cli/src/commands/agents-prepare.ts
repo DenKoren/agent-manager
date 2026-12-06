@@ -1,5 +1,6 @@
 import { formatPrepare } from '../format.js';
 import { defineCommand, str } from '../spec.js';
+import { agentOptions, specFromOptions } from './type-options.js';
 
 export const prepareDescription =
   'Make the agent ready for its workload. For a new name, make the agent (as "agents create").\n' +
@@ -12,22 +13,14 @@ export default defineCommand({
   summary: 'Make an agent ready: create it, or restore all of its saved access',
   description: prepareDescription,
   args: [{ name: 'agent', complete: 'agent' }],
-  options: [
-    {
-      flags: '-g, --group <group>',
-      description: 'move the agent to a group (its workload joins the group network)',
-    },
-  ],
+  options: agentOptions,
   examples: [
     'agent-manager agents prepare hermes',
     'agent-manager agent prepare hermes && docker compose up -d',
   ],
   async run(ctx, args, opts) {
     const toolkit = ctx.toolkit();
-    const result = await toolkit.prepareAgent({
-      name: str(args, 'agent'),
-      ...(typeof opts.group === 'string' ? { group: opts.group } : {}),
-    });
+    const result = await toolkit.prepareAgent(specFromOptions(str(args, 'agent'), opts));
     const setup = await toolkit.getWorkloadSetup({ name: result.agent.name });
     ctx.print({ ...result, setup }, () => formatPrepare(ctx.output, result, setup));
     return result.issues.length > 0 ? 1 : 0;

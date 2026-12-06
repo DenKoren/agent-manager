@@ -87,6 +87,12 @@ export function optionalStr(values: ArgValues, key: string): string | undefined 
   return Array.isArray(v) ? v[0] : v;
 }
 
+/** The value of an option that takes a string, or undefined. */
+export function optionValue(opts: OptionValues, key: string): string | undefined {
+  const v = opts[key];
+  return typeof v === 'string' ? v : undefined;
+}
+
 export function list(values: ArgValues, key: string): string[] {
   const v = values[key];
   return Array.isArray(v) ? v : v === undefined ? [] : [v];

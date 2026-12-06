@@ -1,9 +1,9 @@
 import { SandboxError, SandboxErrorCode } from '@agent-manager/contract';
+import { workloadSetup } from '../agent/setup.js';
 import type { Guide } from '../guides/guide.js';
 import { guides, guideTopics } from '../guides/index.js';
 import { defineOperation } from '../operation.js';
 import { assertAgentName } from '../validate.js';
-import { workloadSetup } from './get-workload-setup.js';
 
 export interface GuideSummary {
   topic: string;

@@ -2,10 +2,10 @@ import { mkdir, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { SandboxError, SandboxErrorCode } from '@agent-manager/contract';
+import { type WorkloadSetup, workloadSetup } from '../agent/setup.js';
 import { resourceNames } from '../config.js';
 import type { Context } from '../context.js';
-import type { WorkloadSetup } from '../operations/get-workload-setup.js';
-import { workloadSetup } from '../operations/get-workload-setup.js';
+import { shellJoin } from '../exec/shell-quote.js';
 import { defineAgentType } from './type.js';
 
 /** Expand a leading "~" and make the path absolute. */
@@ -23,7 +23,8 @@ export function hermesDataDir(name: string): string {
  * docker-compose.yml has the service "gateway" on the host network. The
  * override gives it the name of the agent, removes the host network and adds
  * the sandbox: the agent network (and the group network), the drop zone, the
- * proxy variables and the data directory of the agent.
+ * proxy variables and the data directory of the agent. hermes runs in YOLO mode
+ * (no approval prompts for commands), because the sandbox limits what it can do.
  */
 export function hermesOverride(s: WorkloadSetup, data = hermesDataDir(s.agent)): string {
   const networks = s.groupNetwork ? '[sandbox, group]' : '[sandbox]';
@@ -46,6 +47,7 @@ export function hermesOverride(s: WorkloadSetup, data = hermesDataDir(s.agent)):
     '          create_host_path: false  # fail if "agent-manager agent prepare" did not run',
     '    environment:',
     ...Object.entries(s.env).map(([k, v]) => `      - ${k}=${v}`),
+    '      - HERMES_YOLO_MODE=1        # no approval prompts: the sandbox is the limit',
     'networks:',
     '  sandbox:',
     `    name: ${s.network}`,
@@ -77,17 +79,26 @@ export function hermesComposeArgs(ctx: Context, name: string, path: string): str
 /**
  * The hermes agent (NousResearch/hermes-agent), started with the Docker
  * Compose setup of its repository. Only the "gateway" service starts: the
- * dashboard uses a fixed host port, so it cannot run for several agents.
+ * dashboard uses a fixed host port, so it cannot run for several agents. The
+ * type adds the compose override (prepare), the compose commands and internet
+ * mode for a new agent.
  */
 export const hermesType = defineAgentType({
   type: 'hermes',
   summary: 'The hermes agent, started from its hermes-agent repository with Docker Compose',
   options: {
-    path: { description: 'the hermes-agent repository (with docker-compose.yml)', required: true },
-    data: { description: 'the hermes data directory (default: ~/.hermes for "hermes", else ~/.hermes-NAME)' },
+    path: {
+      flag: '-p, --path <dir>',
+      description: 'the hermes-agent repository (with docker-compose.yml)',
+      complete: 'directory',
+    },
+    data: {
+      flag: '-d, --data <dir>',
+      description: 'the hermes data directory (default: ~/.hermes for "hermes", else ~/.hermes-NAME)',
+      complete: 'directory',
+    },
   },
-  acp: { command: ['/opt/hermes/.venv/bin/hermes-acp'], user: 'hermes' },
-  internetByDefault: true,
+  defaults: { internet: true },
   async normalize(name, options) {
     if (!options.path) {
       throw new SandboxError(
@@ -103,31 +114,23 @@ export const hermesType = defineAgentType({
     }
     return { path, data: expandPath(options.data ?? hermesDataDir(name)) };
   },
-  async start(ctx, record, io) {
-    const path = record.options?.path ?? '';
-    const data = record.options?.data ?? hermesDataDir(record.name);
+  commands(ctx, record) {
+    const compose = shellJoin(hermesComposeArgs(ctx, record.name, record.options.path ?? ''));
+    return {
+      start: `HERMES_UID=$(id -u) HERMES_GID=$(id -g) docker ${compose} up -d gateway`,
+      stop: `docker ${compose} stop gateway`,
+      acp: 'hermes acp',
+      user: 'hermes',
+    };
+  },
+  async prepare(ctx, record) {
+    const data = record.options.data ?? hermesDataDir(record.name);
     const file = overrideFile(ctx, record.name);
     await mkdir(join(file, '..'), { recursive: true });
     await writeFile(file, hermesOverride(workloadSetup(ctx, record.name, record.group), data));
     await mkdir(data, { recursive: true });
-    const result = await ctx.docker.raw(
-      [...hermesComposeArgs(ctx, record.name, path), 'up', '-d', 'gateway'],
-      {
-        inheritStdio: io.interactive,
-        env: {
-          HERMES_UID: String(process.getuid?.() ?? 10000),
-          HERMES_GID: String(process.getgid?.() ?? 10000),
-        },
-      },
-    );
-    return { exitCode: result.code, output: (result.stdout + result.stderr).trim() };
   },
-  async stop(ctx, record) {
-    const container = await ctx.docker.container(record.name);
-    if (container?.running) await ctx.docker.stop(record.name);
-  },
-  async remove(ctx, record) {
-    await ctx.docker.remove(record.name);
+  async cleanup(ctx, record) {
     await rm(join(overrideFile(ctx, record.name), '..'), { recursive: true, force: true });
   },
 });

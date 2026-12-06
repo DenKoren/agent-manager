@@ -1,9 +1,10 @@
 import { realpath, stat } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
 import { type MountInfo, SandboxError, SandboxErrorCode } from '@agent-manager/contract';
+import { checkWorkloadMount } from '../agent/workload.js';
 import { defineOperation } from '../operation.js';
 import { assertMountName } from '../validate.js';
-import { checkWorkloadMount, ensureZone, requireRecord } from './shared.js';
+import { ensureZone, requireRecord } from './shared.js';
 
 export interface AddMountInput {
   agent: string;

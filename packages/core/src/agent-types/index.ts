@@ -11,9 +11,8 @@ export const agentTypes: Record<string, AgentTypeDefinition> = {
 
 export const agentTypeNames = Object.keys(agentTypes);
 
-/** The type of a record. Records of older versions have no type: "custom". */
-export function agentType(type: string | undefined): AgentTypeDefinition {
-  const definition = agentTypes[type ?? 'custom'];
+export function agentType(type: string): AgentTypeDefinition {
+  const definition = agentTypes[type];
   if (!definition) {
     throw new SandboxError(
       SandboxErrorCode.InvalidArgument,

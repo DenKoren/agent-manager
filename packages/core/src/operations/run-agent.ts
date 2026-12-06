@@ -1,8 +1,7 @@
 import type { PrepareResult } from '@agent-manager/contract';
+import { workloadSetup } from '../agent/setup.js';
 import { defineOperation } from '../operation.js';
-import { assertAgentName } from '../validate.js';
-import { workloadSetup } from './get-workload-setup.js';
-import { prepareAgent } from './prepare-agent.js';
+import { upsertAgent } from './prepare-agent.js';
 import { syncLinks } from './shared.js';
 
 export interface RunAgentInput {
@@ -25,14 +24,11 @@ export const runAgent = defineOperation<RunAgentInput, RunAgentResult>({
   name: 'runAgent',
   summary: 'Prepare an agent, then start a new Docker workload for it',
   async run(ctx, input) {
-    assertAgentName(input.name);
-    const prepare = await prepareAgent.run(ctx, { name: input.name });
-    const group = (await ctx.state.get(input.name))?.group;
-    const args = ['run', ...workloadSetup(ctx, input.name, group).dockerRunArgs, ...input.dockerArgs];
+    const { record, prepare } = await upsertAgent(ctx, { name: input.name });
+    const args = ['run', ...workloadSetup(ctx, input.name, record.group).dockerRunArgs, ...input.dockerArgs];
     const result = await ctx.docker.raw(args, { inheritStdio: input.interactive ?? false });
     // A detached workload runs now: make the links of the "same path" mounts.
-    const record = await ctx.state.get(input.name);
-    if (result.code === 0 && record && (await ctx.docker.container(input.name))?.running) {
+    if (result.code === 0 && (await ctx.docker.container(input.name))?.running) {
       prepare.issues.push(...(await syncLinks(ctx, record)));
     }
     return { prepare, exitCode: result.code, output: result.stdout.trim() || result.stderr.trim() };

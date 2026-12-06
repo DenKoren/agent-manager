@@ -56,11 +56,11 @@ export default defineCommand({
       ctx.print(
         list,
         () =>
-          table(
+          `${table(
             ctx.output,
             ['TOPIC', 'GUIDE'],
             list.map((g) => [g.topic, g.summary]),
-          ) + '\n\nShow one: agent-manager guide TOPIC',
+          )}\n\nShow one: agent-manager guide TOPIC`,
       );
       return 0;
     }

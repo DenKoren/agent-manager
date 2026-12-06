@@ -1,5 +1,5 @@
 import { type PortGrant, type PortTarget, SandboxError, SandboxErrorCode } from '@agent-manager/contract';
-import type { AgentRecord } from '../components/state-store.js';
+import type { AgentRecord } from '../agent/record.js';
 import { resourceNames } from '../config.js';
 import { defineOperation } from '../operation.js';
 import {

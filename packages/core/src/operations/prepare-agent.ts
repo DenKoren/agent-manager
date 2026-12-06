@@ -1,12 +1,17 @@
 import { stat } from 'node:fs/promises';
-import type { PrepareResult, RestoreIssue } from '@agent-manager/contract';
+import {
+  type PrepareResult,
+  type RestoreIssue,
+  SandboxError,
+  SandboxErrorCode,
+} from '@agent-manager/contract';
+import { type AgentRecord, forwarderSpecs, proxyWanted } from '../agent/record.js';
+import { type AgentSpec, applySpec, newAgentRecord } from '../agent/spec.js';
 import { sameSpec } from '../components/forwarders.js';
-import type { AgentRecord } from '../components/state-store.js';
 import type { Context } from '../context.js';
 import { defineOperation } from '../operation.js';
 import { assertAgentName } from '../validate.js';
-import { type AgentSpec, newAgentRecord, updateAgentRecord } from './agent-records.js';
-import { agentInfo, ensureNetworking, ensureZone, forwarderSpecs, message, proxyWanted } from './shared.js';
+import { agentInfo, ensureNetworking, ensureZone, message } from './shared.js';
 
 async function isDirectory(path: string): Promise<boolean> {
   try {
@@ -24,8 +29,7 @@ async function isDirectory(path: string): Promise<boolean> {
 export async function restoreAgent(
   ctx: Context,
   record: AgentRecord,
-  created: boolean,
-  save = created,
+  { created = false, save = created }: { created?: boolean; save?: boolean } = {},
 ): Promise<PrepareResult> {
   const agent = record.name;
   const issues: RestoreIssue[] = [];
@@ -122,14 +126,42 @@ export async function restoreAgent(
   return { agent: agentInfo(record, container), created, issues };
 }
 
+/**
+ * Make an agent or change it, then restore it: the one way to apply a spec.
+ * `mustBeNew` refuses an existing agent; `needsType` refuses a new agent
+ * without a type (so that a wrong name does not make an agent).
+ */
+export async function upsertAgent(
+  ctx: Context,
+  spec: AgentSpec,
+  { mustBeNew = false, needsType = false } = {},
+): Promise<{ record: AgentRecord; prepare: PrepareResult }> {
+  assertAgentName(spec.name);
+  const existing = await ctx.state.get(spec.name);
+  if (existing) {
+    if (mustBeNew) {
+      throw new SandboxError(
+        SandboxErrorCode.AgentExists,
+        `agent '${spec.name}' exists. Start it with "agent-manager start ${spec.name}".`,
+      );
+    }
+    const changed = await applySpec(existing, spec);
+    return { record: existing, prepare: await restoreAgent(ctx, existing, { save: changed }) };
+  }
+  if (needsType && spec.type === undefined) {
+    throw new SandboxError(
+      SandboxErrorCode.AgentNotFound,
+      `agent '${spec.name}' not found. To make it, give its type (for example, --type hermes).`,
+    );
+  }
+  const record = await newAgentRecord(spec);
+  return { record, prepare: await restoreAgent(ctx, record, { created: true }) };
+}
+
 export const prepareAgent = defineOperation<AgentSpec, PrepareResult>({
   name: 'prepareAgent',
   summary: 'Make an agent ready: create it, or restore all of its saved access',
   async run(ctx, spec) {
-    assertAgentName(spec.name);
-    const existing = await ctx.state.get(spec.name);
-    if (!existing) return restoreAgent(ctx, await newAgentRecord(spec), true);
-    const changed = await updateAgentRecord(existing, spec);
-    return restoreAgent(ctx, existing, false, changed);
+    return (await upsertAgent(ctx, spec)).prepare;
   },
 });

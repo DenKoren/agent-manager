@@ -3,6 +3,7 @@ import { VmShell } from './backend/vm.js';
 import { AgentNetwork } from './components/agent-network.js';
 import { DropZone } from './components/drop-zone.js';
 import { Forwarders } from './components/forwarders.js';
+import { HostCommands } from './components/host-commands.js';
 import { Images } from './components/images.js';
 import { WebProxy } from './components/proxy.js';
 import { StateStore } from './components/state-store.js';
@@ -22,6 +23,7 @@ export interface Context {
   readonly images: Images;
   readonly state: StateStore;
   readonly links: WorkloadLinks;
+  readonly host: HostCommands;
 }
 
 export interface ContextOptions {
@@ -35,7 +37,8 @@ export interface ContextOptions {
 
 export function createContext(options: ContextOptions = {}): Context {
   const config = loadConfig(options.env ?? process.env, options.config);
-  const docker = new Docker(options.runner ?? new ProcessRunner());
+  const runner = options.runner ?? new ProcessRunner();
+  const docker = new Docker(runner);
   const vm = new VmShell(docker, config.helperImage);
   return {
     config,
@@ -48,5 +51,6 @@ export function createContext(options: ContextOptions = {}): Context {
     images: new Images(docker, config),
     state: new StateStore(config.stateDir),
     links: new WorkloadLinks(docker, config),
+    host: new HostCommands(runner),
   };
 }

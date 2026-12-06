@@ -1,4 +1,4 @@
-import type { WorkloadSetup } from '../operations/get-workload-setup.js';
+import type { WorkloadSetup } from '../agent/setup.js';
 
 /** One step or topic of a guide. `body` is plain text; lines that start with "$ " are commands. */
 export interface GuideSection {

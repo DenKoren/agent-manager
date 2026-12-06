@@ -23,7 +23,7 @@ export const getNetworkAccess = defineOperation<{ agent: string }, NetworkAccess
       }),
       web: [...record.web],
       webActive: proxy?.running ?? false,
-      internet: record.internet ?? false,
+      internet: record.internet,
       networks: [...record.networks],
     };
   },

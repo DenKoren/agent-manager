@@ -4,6 +4,7 @@ import agentsCreate from './agents-create.js';
 import agentsDelete from './agents-delete.js';
 import agentsList from './agents-list.js';
 import agentsPrepare from './agents-prepare.js';
+import agentsSet from './agents-set.js';
 import agentsShow from './agents-show.js';
 import completion from './completion.js';
 import guide from './guide.js';
@@ -47,6 +48,7 @@ export const commands: CommandSpec[] = [
   agentsShow,
   agentsCreate,
   agentsPrepare,
+  agentsSet,
   agentsDelete,
   mountsAdd,
   mountsRm,

@@ -40,7 +40,7 @@ describe('completion engine', () => {
   });
 
   it('completes subcommands of a group and of its alias', async () => {
-    expect(await values('agents', '')).toEqual(['list', 'show', 'create', 'prepare', 'delete']);
+    expect(await values('agents', '')).toEqual(['list', 'show', 'create', 'prepare', 'set', 'delete']);
     expect(await values('agent', 'cr')).toEqual(['create']);
     expect(await values('agent', 'create', '')).toEqual(['custom', 'hermes']);
     expect(await values('mount', '')).toEqual(['add', 'rm', 'ls']);

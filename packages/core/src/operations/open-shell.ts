@@ -1,4 +1,4 @@
-import { SandboxError, SandboxErrorCode } from '@agent-manager/contract';
+import { agentCommands, requireRunning } from '../agent/workload.js';
 import { defineOperation } from '../operation.js';
 import { requireRecord } from './shared.js';
 
@@ -11,34 +11,27 @@ export interface OpenShellInput {
   tty?: boolean;
   /** A command to run instead of the interactive shell. */
   command?: string[];
+  /** The user in the container. Default: the workload user of the agent (hermes: "hermes"). */
+  user?: string;
 }
 
 /**
- * Open an interactive shell in the running workload of an agent. The shell is
- * connected to the terminal of this process. Fails with WORKLOAD_MISSING or
+ * Open an interactive shell (or run a command) in the running workload of an
+ * agent, as the user of the agent type. The standard input and output are
+ * connected to this process, so a command can also serve an ACP client. Fails with WORKLOAD_MISSING or
  * WORKLOAD_NOT_RUNNING.
  */
 export const openShell = defineOperation<OpenShellInput, { exitCode: number }>({
   name: 'openShell',
   summary: 'Open an interactive shell (bash) in the running workload of an agent',
   async run(ctx, input) {
-    await requireRecord(ctx, input.name);
-    const container = await ctx.docker.container(input.name);
-    if (!container) {
-      throw new SandboxError(SandboxErrorCode.WorkloadMissing, `workload '${input.name}' not found`);
-    }
-    if (!container.running) {
-      throw new SandboxError(
-        SandboxErrorCode.WorkloadNotRunning,
-        `workload '${input.name}' is not running. Start it with "agent-manager start ${input.name}".`,
-      );
-    }
+    const record = await requireRecord(ctx, input.name);
+    await requireRunning(ctx, input.name);
     const command = input.command?.length ? input.command : ['sh', '-c', INTERACTIVE_SHELL];
+    const user = input.user ?? agentCommands(ctx, record).user;
     const result = await ctx.docker.raw(
-      ['exec', '-i', ...(input.tty ? ['-t'] : []), input.name, ...command],
-      {
-        inheritStdio: true,
-      },
+      ['exec', '-i', ...(input.tty ? ['-t'] : []), ...(user ? ['-u', user] : []), input.name, ...command],
+      { inheritStdio: true },
     );
     return { exitCode: result.code };
   },

@@ -1,41 +1,11 @@
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { type MountSpec, type PortGrant, SandboxError, SandboxErrorCode } from '@agent-manager/contract';
-
-/** The saved (wanted) state of one agent. "prepare" makes the runtime match it. */
-export interface AgentRecord {
-  version: 1;
-  name: string;
-  createdAt: string;
-  mounts: MountSpec[];
-  ports: PortGrant[];
-  web: string[];
-  networks: string[];
-  /** Internet mode of the web proxy. Missing in older files: false. */
-  internet?: boolean;
-  /** Agent type (see "agent-types/"). Missing in older files: "custom". */
-  type?: string;
-  /** Group: the workloads of one group share an internal network. */
-  group?: string;
-  /** Options of the agent type (for example, the hermes-agent directory). */
-  options?: Record<string, string>;
-}
-
-export function newRecord(name: string, now = new Date()): AgentRecord {
-  return {
-    version: 1,
-    name,
-    createdAt: now.toISOString(),
-    mounts: [],
-    ports: [],
-    web: [],
-    networks: [],
-    internet: false,
-  };
-}
+import { SandboxError, SandboxErrorCode } from '@agent-manager/contract';
+import { type AgentRecord, loadRecord } from '../agent/record.js';
 
 /**
- * Saves agent records as JSON files: <dir>/agents/<name>.json.
+ * Saves agent records as JSON files: <dir>/agents/<name>.json. A loaded record
+ * has the defaults for the fields that an older file does not have.
  * A write goes to a temporary file first, then it replaces the old file,
  * so that a failure cannot leave a partial file.
  */
@@ -59,7 +29,7 @@ export class StateStore {
       throw error;
     }
     try {
-      return JSON.parse(text) as AgentRecord;
+      return loadRecord({ ...JSON.parse(text), name });
     } catch {
       throw new SandboxError(
         SandboxErrorCode.BackendFailure,

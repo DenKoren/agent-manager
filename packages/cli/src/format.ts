@@ -6,7 +6,14 @@ import type {
   RestoreIssue,
   WorkloadState,
 } from '@agent-manager/contract';
-import type { AgentSummary, WorkloadSetup } from '@agent-manager/core';
+import {
+  type AgentCommands,
+  type AgentSummary,
+  COMMAND_KEYS,
+  COMMANDS,
+  shellQuote,
+  type WorkloadSetup,
+} from '@agent-manager/core';
 import { type Output, paint } from './output.js';
 
 // biome-ignore lint/suspicious/noControlCharactersInRegex: ANSI escape codes.
@@ -68,6 +75,16 @@ export function formatAgentHeader(output: Output, a: AgentSummary): string {
   ].join('\n');
 }
 
+/** The commands of an agent. "(type)" marks the commands that come from the agent type. */
+export function formatCommands(output: Output, commands: AgentCommands, own: readonly string[]): string {
+  return COMMAND_KEYS.map((key) => {
+    const value = commands[key];
+    const text = value ?? paint(output, 'dim', `(${COMMANDS[key].fallback})`);
+    const from = value && !own.includes(key) ? paint(output, 'dim', '  (type)') : '';
+    return `  ${`${key}:`.padEnd(7)}${text}${from}`;
+  }).join('\n');
+}
+
 export function formatAgent(output: Output, a: AgentSummary, setup?: WorkloadSetup): string {
   if (!setup) return formatAgentHeader(output, a);
   return [
@@ -104,11 +121,6 @@ export function accessSummary(a: AgentInfo): string {
     count(a.web, 'web pattern'),
     count(a.networks, 'network'),
   ].join(', ');
-}
-
-/** Quote a word for a POSIX shell, if necessary. */
-export function shellQuote(word: string): string {
-  return /^[A-Za-z0-9_./:=,@%+-]+$/.test(word) ? word : `'${word.replace(/'/g, `'\\''`)}'`;
 }
 
 /** The facts that a workload container needs, as a short list. */

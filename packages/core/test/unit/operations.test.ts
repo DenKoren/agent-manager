@@ -9,13 +9,15 @@ import type { ForwarderSpec, ForwarderStatus } from '../../src/components/forwar
 import {
   type Context,
   createToolkit,
+  forwarderSpecs,
   loadConfig,
+  loadRecord,
   newRecord,
+  proxyWanted,
   StateStore,
   type Toolkit,
 } from '../../src/index.js';
 import { checkNames, defaultAlias } from '../../src/operations/allow-port.js';
-import { forwarderSpecs, proxyWanted } from '../../src/operations/shared.js';
 
 /** A context with in-memory components. It checks the operation logic without Docker. */
 function fakeContext(stateDir: string) {
@@ -81,6 +83,13 @@ function fakeContext(stateDir: string) {
         );
       }),
       removeAll: vi.fn(async () => {}),
+    },
+    host: {
+      run: vi.fn(async (_cmd: string, _env: Record<string, string>, _interactive: boolean) => ({
+        code: 0,
+        stdout: '',
+        stderr: '',
+      })),
     },
     docker: {
       container: vi.fn(async () => container),
@@ -341,6 +350,7 @@ describe('guides', () => {
     expect(override).toContain('source: /srv/agent-manager/h2');
     expect(override).toContain('name: agm-h2');
     expect(override).toContain('HTTPS_PROXY=http://agm-proxy:8888');
+    expect(override).toContain('HERMES_YOLO_MODE=1');
     expect(guide.sections.map((s) => s.heading)).toContain('1. Start hermes');
     await expect(toolkit.getGuide({ topic: 'nope' })).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
     expect((await toolkit.listGuides()).map((g) => g.topic)).toEqual(['hermes']);
@@ -366,22 +376,19 @@ describe('agent types and groups', () => {
         internet: true,
         options: { path: repo },
       });
-      const [args, opts] = fake.ctx.docker.raw.mock.calls.at(-1) ?? [];
-      expect(args).toEqual([
-        'compose',
-        '--project-directory',
-        repo,
-        '-f',
-        join(repo, 'docker-compose.yml'),
-        '-f',
-        join(dir, 'workloads', 'h2', 'docker-compose.override.yml'),
-        '-p',
-        'agm-h2',
-        'up',
-        '-d',
-        'gateway',
-      ]);
-      expect((opts as { env: Record<string, string> }).env.HERMES_UID).toMatch(/^[0-9]+$/);
+      const [command, env] = fake.ctx.host.run.mock.calls.at(-1) ?? [];
+      expect(command).toBe(
+        `HERMES_UID=$(id -u) HERMES_GID=$(id -g) docker compose --project-directory ${repo} ` +
+          `-f ${join(repo, 'docker-compose.yml')} -f ${join(dir, 'workloads', 'h2', 'docker-compose.override.yml')} ` +
+          '-p agm-h2 up -d gateway',
+      );
+      expect(env).toMatchObject({
+        AGM_AGENT: 'h2',
+        AGM_NETWORK: 'agm-h2',
+        AGM_GROUP_NETWORK: 'agm-group-team',
+      });
+      // The start command made no container: an issue, and no links.
+      expect(result.prepare.issues.map((i) => i.item)).toContain('workload');
       const override = await readFile(join(dir, 'workloads', 'h2', 'docker-compose.override.yml'), 'utf8');
       expect(override).toContain('container_name: h2');
       expect(override).toContain('networks: [sandbox, group]');
@@ -411,6 +418,83 @@ describe('agent types and groups', () => {
   it('a custom agent needs its container to start', async () => {
     await toolkit.createAgent({ name: 'c' });
     await expect(toolkit.startAgent({ name: 'c' })).rejects.toMatchObject({ code: 'WORKLOAD_MISSING' });
+  });
+
+  it('a custom agent runs its own start and stop commands; agents set changes them', async () => {
+    await toolkit.createAgent({ name: 'c', commands: { start: 'up.sh', stop: '', acp: 'x acp' } });
+    expect((await fake.ctx.state.get('c'))?.commands).toEqual({ start: 'up.sh', acp: 'x acp' });
+    fake.setContainer({
+      id: 'x',
+      name: 'c',
+      running: true,
+      status: 'running',
+      pid: 1,
+      labels: {},
+      mounts: [
+        { source: '/srv/agent-manager/c', destination: '/mnt/dyn', propagation: 'rslave', readWrite: true },
+      ],
+      networks: [],
+    });
+    const result = await toolkit.startAgent({ name: 'c' });
+    expect(result.prepare.issues).toEqual([]);
+    expect(fake.ctx.host.run.mock.calls.at(-1)?.[0]).toBe('up.sh');
+    await toolkit.stopAgent({ name: 'c' });
+    expect(fake.ctx.docker.stop).toHaveBeenCalledWith('c');
+    const status = await toolkit.updateAgent({ name: 'c', commands: { stop: 'down.sh', acp: '' } });
+    expect(status.commands).toEqual({ start: 'up.sh', stop: 'down.sh' });
+    expect(status.ownCommands).toEqual(['start', 'stop']);
+    await toolkit.stopAgent({ name: 'c' });
+    expect(fake.ctx.host.run.mock.calls.at(-1)?.[0]).toBe('down.sh');
+    fake.ctx.host.run.mockResolvedValueOnce({ code: 1, stdout: '', stderr: 'boom' });
+    await expect(toolkit.stopAgent({ name: 'c' })).rejects.toThrow('boom');
+  });
+
+  it('the commands of a record replace the commands of the hermes type', async () => {
+    const repo = await mkdtemp(join(tmpdir(), 'sbm-hermes-'));
+    try {
+      await writeFile(join(repo, 'docker-compose.yml'), 'services: {}\n');
+      await toolkit.createAgent({
+        type: 'hermes',
+        name: 'h',
+        options: { path: repo },
+        commands: { acp: 'hermes acp --x' },
+      });
+      const status = await toolkit.getAgentStatus({ name: 'h' });
+      expect(status.commands.acp).toBe('hermes acp --x');
+      expect(status.commands.user).toBe('hermes');
+      expect(status.commands.start).toContain('up -d gateway');
+      expect(status.ownCommands).toEqual(['acp']);
+    } finally {
+      await rm(repo, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('records', () => {
+  it('a saved file of an older version loads with the defaults of the new fields', async () => {
+    const { writeFile: write, mkdir } = await import('node:fs/promises');
+    await mkdir(join(dir, 'agents'), { recursive: true });
+    await write(
+      join(dir, 'agents', 'old.json'),
+      JSON.stringify({
+        version: 1,
+        name: 'old',
+        createdAt: 'x',
+        mounts: [],
+        ports: [],
+        web: [],
+        networks: [],
+      }),
+    );
+    const record = await fake.ctx.state.get('old');
+    expect(record).toMatchObject({ type: 'custom', group: '', internet: false, options: {}, commands: {} });
+    expect(loadRecord({ name: 'n' }).commands).not.toBe(loadRecord({ name: 'm' }).commands);
+  });
+
+  it('refuses an option that the type does not have', async () => {
+    await expect(toolkit.createAgent({ name: 'c', options: { path: '/x' } })).rejects.toMatchObject({
+      code: 'INVALID_ARGUMENT',
+    });
   });
 });
 
@@ -482,6 +566,8 @@ describe('shell', () => {
     expect(opts).toEqual({ inheritStdio: true });
     await toolkit.openShell({ name: 'a', command: ['ls', '/mnt/dyn'] });
     expect(fake.ctx.docker.raw.mock.calls.at(-1)?.[0]).toEqual(['exec', '-i', 'a', 'ls', '/mnt/dyn']);
+    await toolkit.openShell({ name: 'a', user: 'root', command: ['id'] });
+    expect(fake.ctx.docker.raw.mock.calls.at(-1)?.[0]).toEqual(['exec', '-i', '-u', 'root', 'a', 'id']);
   });
 });
 
@@ -548,7 +634,7 @@ describe('same-path mounts and ACP', () => {
     fake.setContainer(running);
     await toolkit.runAcp({ name: 'a', args: ['--verbose'] });
     expect(fake.ctx.docker.raw.mock.calls.at(-1)).toEqual([
-      ['exec', '-i', '-u', 'hermes', 'a', '/opt/hermes/.venv/bin/hermes-acp', '--verbose'],
+      ['exec', '-i', '-u', 'hermes', 'a', 'sh', '-c', 'exec hermes acp "$@"', 'sh', '--verbose'],
       { inheritStdio: true },
     ]);
   });

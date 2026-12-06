@@ -65,8 +65,8 @@ export const hermesGuide = defineGuide({
           heading: 'Use hermes from an editor (bb and other ACP clients)',
           body: [
             'ACP clients start the agent program and talk to it on its standard input and output.',
-            'Give the client this agent command; it runs hermes-acp in the sandbox (no port is opened):',
-            `$ agent-manager acp ${a}`,
+            'Give the client this agent command; it runs "hermes acp" in the sandbox (no port is opened):',
+            `$ agent-manager acp ${a}                 # or: agent-manager shell ${a} hermes acp`,
             'The client sends host paths, so attach the project with --same-path:',
             `$ agent-manager mount add --rw --same-path ${a} ~/work/my-project`,
           ].join('\n'),
@@ -109,6 +109,8 @@ export const hermesGuide = defineGuide({
           body: [
             `The data directory (${hermesDataDir(a)}) holds the API keys and the configuration of hermes.`,
             'hermes can read its keys and change its configuration.',
+            'hermes runs in YOLO mode (HERMES_YOLO_MODE=1): it does not ask before commands, because the',
+            'sandbox limits what it can do.',
             'Only clients that use the proxy variables reach the web. Raw TCP, SSH and UDP to the',
             'internet do not work; use "net allow" for one TCP service.',
           ].join('\n'),

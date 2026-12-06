@@ -5,9 +5,8 @@ import {
   SandboxErrorCode,
   type WorkloadState,
 } from '@agent-manager/contract';
+import { type AgentRecord, forwarderSpecs, proxyWanted } from '../agent/record.js';
 import type { ContainerInfo } from '../backend/docker.js';
-import type { ForwarderSpec } from '../components/forwarders.js';
-import type { AgentRecord } from '../components/state-store.js';
 import type { Context } from '../context.js';
 import { assertAgentName } from '../validate.js';
 
@@ -35,7 +34,7 @@ export interface AgentSummary extends AgentInfo {
 export function agentInfo(record: AgentRecord, container: ContainerInfo | null): AgentSummary {
   return {
     name: record.name,
-    type: record.type ?? 'custom',
+    type: record.type,
     options: { ...record.options },
     ...(record.group ? { group: record.group } : {}),
     createdAt: record.createdAt,
@@ -45,57 +44,6 @@ export function agentInfo(record: AgentRecord, container: ContainerInfo | null):
     web: record.web.length,
     networks: record.networks.length,
   };
-}
-
-/**
- * Make sure that the workload mounts its drop zone correctly: the zone of
- * this agent, at the mount target, with rslave or rshared propagation.
- */
-export function checkWorkloadMount(ctx: Context, agent: string, container: ContainerInfo): void {
-  const zone = ctx.zone.zonePath(agent);
-  const mount = container.mounts.find((m) => m.destination === ctx.config.mountTarget);
-  if (!mount) {
-    throw new SandboxError(
-      SandboxErrorCode.WorkloadMisconfigured,
-      `workload '${agent}' has no mount at ${ctx.config.mountTarget}. Mount ${zone} there with propagation rslave.`,
-    );
-  }
-  if (mount.source !== zone) {
-    throw new SandboxError(
-      SandboxErrorCode.WorkloadMisconfigured,
-      `workload '${agent}' mounts '${mount.source}' at ${ctx.config.mountTarget}. It must mount '${zone}'.`,
-    );
-  }
-  if (!['rslave', 'rshared'].includes(mount.propagation)) {
-    throw new SandboxError(
-      SandboxErrorCode.WorkloadMisconfigured,
-      `mount propagation of workload '${agent}' is '${mount.propagation}'. It must be rslave or rshared.`,
-    );
-  }
-}
-
-/** The forwarder specs that the record wants: one for each alias. */
-export function forwarderSpecs(record: AgentRecord): ForwarderSpec[] {
-  const byAlias = new Map<string, ForwarderSpec>();
-  for (const grant of record.ports) {
-    const spec = byAlias.get(grant.alias) ?? { alias: grant.alias, rules: [], networks: [] };
-    spec.rules.push({ port: grant.port, target: grant.target });
-    for (const n of grant.networks) if (!spec.networks.includes(n)) spec.networks.push(n);
-    byAlias.set(grant.alias, spec);
-  }
-  return [...byAlias.values()];
-}
-
-/**
- * The proxy configuration that the record wants. The aliases are also in the
- * allowlist and their ports are CONNECT ports, so that HTTP(S) clients that
- * use the proxy can reach ALIAS:PORT.
- */
-export function proxyWanted(record: AgentRecord): { patterns: string[]; ports: number[]; internet: boolean } {
-  const patterns = [...record.web];
-  for (const g of record.ports) if (!patterns.includes(g.alias)) patterns.push(g.alias);
-  const ports = [...new Set(record.ports.map((g) => g.port))].sort((a, b) => a - b);
-  return { patterns, ports, internet: record.internet ?? false };
 }
 
 /** Make the drop zone of the agent ready. Returns issues for workloads that started before the zone. */

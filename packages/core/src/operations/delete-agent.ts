@@ -1,5 +1,5 @@
 import { SandboxError, SandboxErrorCode } from '@agent-manager/contract';
-import { agentType } from '../agent-types/index.js';
+import { removeWorkload } from '../agent/workload.js';
 import { defineOperation } from '../operation.js';
 import { requireRecord } from './shared.js';
 
@@ -14,7 +14,7 @@ export const deleteAgent = defineOperation<{ name: string; force?: boolean }, vo
         `the workload '${name}' exists. Remove it first (docker rm -f ${name}), or use --force.`,
       );
     }
-    await agentType(record.type).remove(ctx, record);
+    await removeWorkload(ctx, record);
     await ctx.forwarders.removeAll(name);
     await ctx.proxy.remove(name);
     await ctx.network.remove(name);

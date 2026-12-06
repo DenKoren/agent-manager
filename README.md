@@ -50,10 +50,10 @@ repository. The repository does not change. The path is saved, so `start hermes`
 | `stop NAME`                                                               | Stop the workload. Its access stays saved.                                                     |
 | `status NAME`                                                             | All information about an agent.                                                                |
 | `ls`                                                                      | List all agents (short form of `agents list`).                                                 |
-| `shell NAME [COMMAND...]`                                                 | Open bash in the running workload (or run a command).                                          |
-| `acp NAME`                                                                | Run the ACP program of the agent on stdin/stdout (agent command for bb and other ACP clients). |
+| `shell [-u USER] NAME [COMMAND...]`                                       | Open bash in the running workload (or run a command), as the agent user.                       |
+| `acp NAME`                                                                | Run the ACP command of the agent on stdin/stdout (agent command for bb and other ACP clients). |
 | `run NAME DOCKER_ARGS...`                                                 | Prepare a custom agent, then `docker run` its workload.                                        |
-| `agents list\|show\|create\|prepare\|delete` (or `agent ...`)             | Manage agents.                                                                                 |
+| `agents list\|show\|create\|prepare\|set\|delete` (or `agent ...`)        | Manage agents. `set` changes the commands and settings of an agent.                            |
 | `mounts add\|rm\|ls` (or `mount ...`)                                     | Host directories of an agent.                                                                  |
 | `net allow\|deny\|web-allow\|web-deny\|internet\|connect\|disconnect\|ls` | Network access.                                                                                |
 | `guide [TOPIC]`                                                           | Step-by-step guides (for example, `guide hermes`).                                             |
@@ -87,9 +87,43 @@ shows how to run the hermes agent in a sandbox, with the real names of your agen
 `agent-manager guide hermes --override > docker-compose.override.yml` writes the Compose override
 for the hermes-agent repository. The tool does not change compose files itself.
 
+### Agent commands
+
+All agents have the same features: start and stop commands, an ACP command, a workload user,
+mounts and network access. An agent type gives only what its agent needs in addition: default
+commands, a step that prepares files before the start, and default network settings. For
+example, `hermes` writes the Docker Compose override, uses `docker compose up` and `stop`, uses
+`hermes acp` as user `hermes`, and turns internet mode on for a new agent. A `custom` agent has
+no default commands. `status NAME` shows the commands; `(type)` marks the defaults.
+
+| Option                | What it is                                                  | Default                      |
+| --------------------- | ----------------------------------------------------------- | ---------------------------- |
+| `--start-command CMD` | Starts the workload. Runs with `sh -c` on this computer.    | Start the existing container |
+| `--stop-command CMD`  | Stops the workload. Runs with `sh -c` on this computer.     | `docker stop` the container  |
+| `--acp-command CMD`   | The ACP program in the workload (`agent-manager acp NAME`). | none                         |
+| `--user USER`         | The user in the workload for `shell` and `acp`.             | the user of the image        |
+
+Give the options to `agents create`, `start` or `agents set`. They are saved in the agent record
+and replace the commands of the type. An empty value (`--stop-command ''`) removes a saved
+command, so the command of the type applies again.
+
+The start and stop commands get the names of the sandbox in environment variables:
+`AGM_AGENT`, `AGM_CONTAINER`, `AGM_NETWORK`, `AGM_GROUP_NETWORK`, `AGM_DROP_ZONE`,
+`AGM_MOUNT_TARGET`, `AGM_PROXY` and `AGM_DOCKER_RUN_ARGS` (all `docker run` flags of the sandbox,
+quoted for `sh`). The start command must make or start the container with the name of the agent;
+`start` reports a problem if the container is missing or has no drop zone mount.
+
+```sh
+agent-manager agent create custom --name box --user app --acp-command 'my-agent acp' \
+  --start-command 'docker start box 2>/dev/null || eval "docker run -d $AGM_DOCKER_RUN_ARGS my-image"'
+agent-manager start box
+agent-manager agents set box --stop-command 'docker rm -f "$AGM_CONTAINER"'
+```
+
 ### Start the workload
 
-The workload container must have the same name as the agent. There are three ways to start it:
+The workload container must have the same name as the agent. Give a start command (see above),
+or make the container yourself in one of these ways:
 
 1. `agent-manager run hermes -d IMAGE [COMMAND...]` adds all sandbox settings to `docker run`.
 2. `agent-manager agents show hermes` prints the exact `docker run` flags (container name,
@@ -140,14 +174,35 @@ A refused domain gives `403 Filtered`; tools can show other errors (apk: "no suc
 ### Editors with ACP (bb and others)
 
 ACP clients start the agent program themselves and talk to it on its standard input and output.
-Use `agent-manager acp hermes` as the agent command: it runs `hermes-acp` in the sandboxed
-container, and no port is opened. ACP clients send host paths (for example, the project folder),
+Use `agent-manager acp hermes` as the agent command: it runs the ACP command of the agent
+(for hermes: `hermes acp`) in the sandboxed container, and no port is opened. ACP clients send host paths (for example, the project folder),
 so attach such folders with `--same-path`: the workload then also sees them at the host path,
 through a symbolic link to the mount.
 
 ```sh
 agent-manager mount add --rw --same-path hermes ~/work/project
 ```
+
+`agent-manager shell hermes hermes acp` does the same as `agent-manager acp hermes`. `shell` runs
+commands as the workload user (for hermes: `hermes`) and prints nothing on standard output.
+In bb, add the agent with `bb plugin config provider-acp set customAgents '<json>'`. The id
+`hermes-agent` replaces the built-in Hermes entry of bb, which runs hermes outside the sandbox.
+Use absolute paths, because bb does not start the command from your shell:
+
+```json
+[
+  {
+    "id": "hermes-agent",
+    "displayName": "Hermes (sandbox)",
+    "command": "/path/to/node",
+    "args": ["/path/to/agent-manager/packages/cli/dist/main.js", "shell", "hermes", "hermes", "acp"],
+    "env": { "PATH": "/Users/me/.orbstack/bin:/usr/local/bin:/usr/bin:/bin" }
+  }
+]
+```
+
+hermes runs in YOLO mode (`HERMES_YOLO_MODE=1`): it does not ask before commands, because the
+sandbox limits what it can do. The ACP client still selects how hermes approves file edits.
 
 ### Internet mode
 
@@ -209,6 +264,14 @@ packages/
 1. Library: add `packages/core/src/operations/<name>.ts` with `defineOperation(...)`,
    then add it to the registry in `packages/core/src/operations/index.ts`.
    Guides for workloads are in `packages/core/src/guides/` (registry: `guides/index.ts`).
+   The agent model is in `packages/core/src/agent/`: the record and its defaults (`record.ts`),
+   how a spec changes a record (`spec.ts`), the workload setup and the common start and stop
+   steps (`setup.ts`, `workload.ts`). To add a field to agents, add it to `AgentRecord` and
+   `DEFAULTS` in `record.ts`; saved files of older versions get the default when they load.
+   To add a command, add one entry to `COMMANDS`: the CLI options and the output use the table.
+   Agent types are presets in `packages/core/src/agent-types/` (registry: `agent-types/index.ts`):
+   default fields, options (with their flags), default commands, and `prepare` and `cleanup`
+   steps. All parts are optional; the CLI makes its options from the types.
 2. CLI: add `packages/cli/src/commands/<name>.ts` with `defineCommand(...)`,
    then add it to the registry in `packages/cli/src/commands/index.ts`.
    Help, `--json` and shell completion work automatically.

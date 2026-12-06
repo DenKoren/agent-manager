@@ -252,7 +252,7 @@ describe('review fixes', () => {
       output: '',
     }));
     const r = await cli(['start', 'hermes'], fakeToolkit({ startAgent }));
-    expect(startAgent).toHaveBeenCalledWith({ name: 'hermes', options: {}, interactive: true });
+    expect(startAgent).toHaveBeenCalledWith({ name: 'hermes', interactive: true });
     expect(r.out).toContain('Started hermes: 1 mount, 2 ports, 0 web patterns, 0 networks.\n');
   });
 
@@ -370,7 +370,6 @@ describe('agent types', () => {
       name: 'h3',
       type: 'hermes',
       group: 'g',
-      options: {},
       interactive: true,
     });
     expect(r.code).toBe(1);
@@ -389,8 +388,13 @@ describe('agent types', () => {
       mounts: [{ agent: 'hermes', name: 'proj', hostPath: '/h/proj', readOnly: false, active: true }],
       network: { agent: 'hermes', ports: [], web: [], webActive: true, internet: true, networks: [] },
       setup,
+      commands: { start: 'docker compose up -d gateway', acp: 'my-acp', user: 'hermes' },
+      ownCommands: ['acp'],
     }));
     const r = await cli(['status', 'hermes'], fakeToolkit({ getAgentStatus }));
+    expect(r.out).toMatch(/start:\s+docker compose up -d gateway\s+\(type\)/);
+    expect(r.out).toMatch(/acp:\s+my-acp\n/);
+    expect(r.out).toMatch(/stop:\s+\(docker stop\)/);
     expect(r.out).toMatch(/Type:\s+hermes\s+group: team/);
     expect(r.out).toMatch(/path:\s+\/src\/hermes/);
     expect(r.out).toMatch(/proj\s+rw\s+attached\s+\/h\/proj/);
@@ -399,12 +403,71 @@ describe('agent types', () => {
   });
 });
 
+describe('agent commands', () => {
+  it('create, start and agents set pass the commands; "" removes a saved command', async () => {
+    const createAgent = vi.fn(async () => ({ agent: agentInfo, created: true, issues: [] }));
+    const getWorkloadSetup = vi.fn(async () => setup);
+    await cli(
+      [
+        'agent',
+        'create',
+        'custom',
+        '--name',
+        'box',
+        '--start-command',
+        'run.sh',
+        '--acp-command',
+        'a acp',
+        '--user',
+        'app',
+      ],
+      fakeToolkit({ createAgent, getWorkloadSetup }),
+    );
+    expect(createAgent).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'box', commands: { start: 'run.sh', acp: 'a acp', user: 'app' } }),
+    );
+    const updateAgent = vi.fn(async () => ({
+      agent: agentInfo,
+      mounts: [],
+      network: { agent: 'box', ports: [], web: [], webActive: false, internet: false, networks: [] },
+      setup,
+      commands: {},
+      ownCommands: [],
+    }));
+    const r = await cli(['agents', 'set', 'box', '--stop-command', ''], fakeToolkit({ updateAgent }));
+    expect(r.code).toBe(0);
+    expect(updateAgent).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'box', commands: { stop: '' } }),
+    );
+  });
+});
+
 describe('shell', () => {
   it('opens a shell and returns its exit code; arguments after the agent are the command', async () => {
     const openShell = vi.fn(async () => ({ exitCode: 7 }));
     const r = await cli(['shell', 'hermes', 'ls', '-la', '--json'], fakeToolkit({ openShell }));
     expect(r.code).toBe(7);
-    expect(openShell).toHaveBeenCalledWith({ name: 'hermes', tty: false, command: ['ls', '-la', '--json'] });
+    expect(openShell).toHaveBeenCalledWith({
+      name: 'hermes',
+      tty: false,
+      command: ['ls', '-la', '--json'],
+      user: undefined,
+    });
+  });
+
+  it('passes --user; options after the agent go to the command (an ACP client adds --yolo there)', async () => {
+    const openShell = vi.fn(async () => ({ exitCode: 0 }));
+    const r = await cli(
+      ['shell', '-u', 'root', 'hermes', 'hermes', '--yolo', 'acp'],
+      fakeToolkit({ openShell }),
+    );
+    expect(r.out).toBe('');
+    expect(openShell).toHaveBeenCalledWith({
+      name: 'hermes',
+      tty: false,
+      command: ['hermes', '--yolo', 'acp'],
+      user: 'root',
+    });
   });
 });
 
