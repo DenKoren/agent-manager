@@ -48,4 +48,11 @@ describe('configuration', () => {
     });
     expect(names.forwarder('db')).toBe('agm-hermes-fwd-db');
   });
+
+  it('refuses a mount target that the workload uses', () => {
+    for (const target of ['/', '/root', '/workspace/', '/etc']) {
+      expect(() => loadConfig({ AGENT_MANAGER_MOUNT_TARGET: target })).toThrow(/cannot be|incorrect/);
+    }
+    expect(loadConfig({ AGENT_MANAGER_MOUNT_TARGET: '/mnt/agents' }).mountTarget).toBe('/mnt/agents');
+  });
 });

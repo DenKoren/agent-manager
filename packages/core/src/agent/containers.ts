@@ -33,9 +33,13 @@ export function parseSelector(text: string): ContainerSelector {
   return { labels };
 }
 
-/** The selector of an agent: its own, else the one of its type, else the agent name. */
+/** The selector text of an agent: its own, else the one of its type, else the agent name. */
+export function selectorText(record: AgentRecord): string {
+  return record.container || agentType(record.type).container?.(record) || record.name;
+}
+
 export function selectorOf(record: AgentRecord): ContainerSelector {
-  return parseSelector(record.container || agentType(record.type).container?.(record) || record.name);
+  return parseSelector(selectorText(record));
 }
 
 /** True if the tool owns the container (found by name), false if another program makes it. */

@@ -12,6 +12,7 @@ import {
   COMMAND_KEYS,
   COMMANDS,
   shellQuote,
+  type WorkloadContainerStatus,
   type WorkloadSetup,
 } from '@agent-manager/core';
 import { type Output, paint } from './output.js';
@@ -73,6 +74,27 @@ export function formatAgentHeader(output: Output, a: AgentSummary): string {
     `${paint(output, 'bold', 'Created:')}  ${a.createdAt}`,
     `${paint(output, 'bold', 'Access:')}   ${accessSummary(a)}`,
   ].join('\n');
+}
+
+/** The workload containers of an agent, with the state of their zone mount. */
+export function formatContainers(output: Output, containers: readonly WorkloadContainerStatus[]): string {
+  if (containers.length === 0) return paint(output, 'gray', '  none yet');
+  return table(
+    output,
+    ['  NAME', 'ID', 'STATE', 'ZONE MOUNT'],
+    containers.map((c) => [
+      `  ${c.name}`,
+      c.id.slice(0, 12),
+      c.running ? paint(output, 'green', 'running') : paint(output, 'gray', 'stopped'),
+      c.stale
+        ? paint(output, 'red', 'stale: restart the container')
+        : c.propagation === 'missing'
+          ? paint(output, 'red', 'missing: add the mount flag below')
+          : ['rslave', 'rshared'].includes(c.propagation)
+            ? paint(output, 'green', c.propagation)
+            : paint(output, 'red', `${c.propagation}: must be rslave`),
+    ]),
+  );
 }
 
 /** The commands of an agent. "(type)" marks the commands that come from the agent type. */

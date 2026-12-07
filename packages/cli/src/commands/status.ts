@@ -1,11 +1,21 @@
 import type { AgentStatus } from '@agent-manager/core';
-import { formatAccess, formatAgentHeader, formatCommands, formatMounts, formatSetup } from '../format.js';
+import {
+  formatAccess,
+  formatAgentHeader,
+  formatCommands,
+  formatContainers,
+  formatMounts,
+  formatSetup,
+} from '../format.js';
 import { type Output, paint } from '../output.js';
 import { defineCommand, str } from '../spec.js';
 
 export function formatStatus(o: Output, status: AgentStatus): string {
   return [
     formatAgentHeader(o, status.agent),
+    '',
+    paint(o, 'bold', 'Containers') + paint(o, 'gray', ` (${status.containerSelector})`),
+    formatContainers(o, status.containers),
     '',
     paint(o, 'bold', 'Commands'),
     formatCommands(o, status.commands, status.ownCommands),

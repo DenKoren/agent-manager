@@ -390,11 +390,18 @@ describe('agent types', () => {
       setup,
       commands: { start: 'docker compose up -d gateway', acp: 'my-acp', user: 'hermes' },
       ownCommands: ['acp'],
+      apiVersion: 1,
+      containerSelector: 'hermes',
+      containers: [
+        { name: 'hermes', id: 'abcdef1234567890', running: true, propagation: 'rslave', stale: false },
+      ],
+      networkOwner: 'managed' as const,
     }));
     const r = await cli(['status', 'hermes'], fakeToolkit({ getAgentStatus }));
     expect(r.out).toMatch(/start:\s+docker compose up -d gateway\s+\(type\)/);
     expect(r.out).toMatch(/acp:\s+my-acp\n/);
     expect(r.out).toMatch(/stop:\s+\(docker stop\)/);
+    expect(r.out).toMatch(/hermes\s+abcdef123456\s+running\s+rslave/);
     expect(r.out).toMatch(/Type:\s+hermes\s+group: team/);
     expect(r.out).toMatch(/path:\s+\/src\/hermes/);
     expect(r.out).toMatch(/proj\s+rw\s+attached\s+\/h\/proj/);
@@ -433,6 +440,10 @@ describe('agent commands', () => {
       setup,
       commands: {},
       ownCommands: [],
+      apiVersion: 1,
+      containerSelector: 'box',
+      containers: [],
+      networkOwner: 'managed' as const,
     }));
     const r = await cli(['agents', 'set', 'box', '--stop-command', ''], fakeToolkit({ updateAgent }));
     expect(r.code).toBe(0);

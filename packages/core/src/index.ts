@@ -37,7 +37,7 @@ export {
   type OperationMap,
   type ToolkitOf,
 } from './operation.js';
-export type { AgentStatus } from './operations/get-agent-status.js';
+export type { AgentStatus, WorkloadContainerStatus } from './operations/get-agent-status.js';
 export type { GuideSummary } from './operations/get-guide.js';
 export type { Settings } from './operations/get-settings.js';
 export { createToolkit, operations, type Toolkit } from './operations/index.js';

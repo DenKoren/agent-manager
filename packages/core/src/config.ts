@@ -59,6 +59,14 @@ export function loadConfig(
   };
   checkPath('vmRoot', config.vmRoot);
   checkPath('mountTarget', config.mountTarget);
+  // The workload (and Hermes, which mounts its own /root and /workspace) needs these paths.
+  const reserved = ['/', '/root', '/workspace', '/etc', '/usr', '/bin', '/lib', '/home', '/tmp', '/var'];
+  if (reserved.includes(config.mountTarget.replace(/\/+$/, '') || '/')) {
+    throw new SandboxError(
+      SandboxErrorCode.InvalidArgument,
+      `the mount target cannot be ${config.mountTarget}: the workload uses it. Use a new directory, for example /mnt/dyn.`,
+    );
+  }
   if (!PREFIX.test(config.prefix)) {
     throw new SandboxError(SandboxErrorCode.InvalidArgument, `incorrect prefix: '${config.prefix}'`);
   }

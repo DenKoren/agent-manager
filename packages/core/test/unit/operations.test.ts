@@ -518,6 +518,17 @@ describe('containers found by labels', () => {
       code: 'WORKLOAD_NOT_RUNNING',
     });
 
+    const status = await toolkit.getAgentStatus({ name: 'd' });
+    expect(status).toMatchObject({
+      apiVersion: 1,
+      containerSelector: 'label=hermes-agent=1,hermes-profile=default',
+      networkOwner: 'managed',
+    });
+    expect(status.containers.map((c) => [c.name, c.running, c.propagation, c.stale])).toEqual([
+      ['hermes-aaaa', true, 'rslave', false],
+      ['hermes-bbbb', true, 'rslave', false],
+      ['hermes-cccc', false, 'rslave', false],
+    ]);
     // Another program owns the containers: delete --force leaves them.
     await expect(toolkit.deleteAgent({ name: 'd' })).rejects.toMatchObject({ code: 'AGENT_IN_USE' });
     await toolkit.deleteAgent({ name: 'd', force: true });
