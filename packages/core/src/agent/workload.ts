@@ -54,6 +54,8 @@ export async function startWorkload(
 ): Promise<StartResult> {
   await agentType(record.type).prepare?.(ctx, record);
   const { start } = agentCommands(ctx, record);
+  // Another program makes and starts the containers (found by labels): nothing to start.
+  if (!start && !ownsContainer(record)) return { exitCode: 0, output: '', issues: [] };
   if (!start) {
     const containers = await workloadContainers(ctx, record);
     if (containers.length === 0) {
@@ -102,6 +104,8 @@ export async function stopWorkload(ctx: Context, record: AgentRecord): Promise<v
     }
     return;
   }
+  // Containers that another program makes stay: that program stops them.
+  if (!ownsContainer(record)) return;
   for (const container of await runningContainers(ctx, record)) await ctx.docker.stop(container.name);
 }
 

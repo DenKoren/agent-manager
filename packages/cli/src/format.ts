@@ -180,14 +180,24 @@ export function formatCompose(s: WorkloadSetup, image?: string): string {
   ].join('\n');
 }
 
+/** What the tool changed outside of the sandbox. */
+export function formatNotes(output: Output, notes: readonly string[] | undefined): string[] {
+  return (notes ?? []).map((n) => `${paint(output, 'cyan', 'note:')} ${n}`);
+}
+
 export function formatPrepare(output: Output, result: PrepareResult, setup: WorkloadSetup): string {
   const a = result.agent;
   const head = result.created
     ? `${paint(output, 'green', 'Created')} agent ${paint(output, 'bold', a.name)}.`
     : `${paint(output, 'green', 'Prepared')} agent ${paint(output, 'bold', a.name)}: ${accessSummary(a)}. ${result.issues.length ? 'Some items were not restored:' : 'All saved access is in effect.'}`;
-  const lines = [head, formatSetup(output, setup)];
+  const lines = [head, formatSetup(output, setup), ...formatNotes(output, result.notes)];
   if (result.issues.length > 0) lines.push(formatIssues(output, result.issues));
-  if (a.workload === 'missing') {
+  if (a.workload === 'missing' && !setup.network) {
+    lines.push(
+      '',
+      paint(output, 'gray', `The workload containers must bind the zone:  --mount=${setup.mountArg}`),
+    );
+  } else if (a.workload === 'missing') {
     lines.push(
       '',
       paint(output, 'gray', `Start the workload:  agent-manager run ${a.name} -d IMAGE [COMMAND...]`),

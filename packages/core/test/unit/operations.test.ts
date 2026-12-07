@@ -548,6 +548,43 @@ describe('external network', () => {
   });
 });
 
+describe('hermes-desktop', () => {
+  it('finds the sandboxes of a profile, has an external network, and configures Hermes on request', async () => {
+    const config = join(hostDir, 'config.yaml');
+    await writeFile(config, '# mine\nterminal:\n  backend: docker\n');
+    const result = await toolkit.createAgent({
+      type: 'hermes-desktop',
+      name: 'hd',
+      options: { profile: 'work', config },
+      configure: true,
+    });
+    expect(await fake.ctx.state.get('hd')).toMatchObject({ network: 'external', container: '' });
+    expect(result.notes?.[0]).toContain(
+      'added --mount=type=bind,source=/srv/agent-manager/hd,target=/mnt/dyn',
+    );
+    const text = await readFile(config, 'utf8');
+    expect(text).toContain('# mine');
+    expect(text).toContain(
+      '- --mount=type=bind,source=/srv/agent-manager/hd,target=/mnt/dyn,bind-propagation=rslave',
+    );
+    expect(await readFile(`${config}.agent-manager.bak`, 'utf8')).toContain('backend: docker');
+    // A second run changes nothing; the labels of the profile find the containers.
+    const again = await toolkit.prepareAgent({ name: 'hd', configure: true });
+    expect(again.notes?.[0]).toContain('has the drop zone mount already');
+    expect(fake.ctx.docker.containers).toHaveBeenCalledWith({
+      'hermes-agent': '1',
+      'hermes-profile': 'work',
+    });
+    // Hermes starts and stops its containers.
+    expect((await toolkit.startAgent({ name: 'hd' })).exitCode).toBe(0);
+    await toolkit.stopAgent({ name: 'hd' });
+    expect(fake.ctx.docker.stop).not.toHaveBeenCalled();
+    await expect(toolkit.prepareAgent({ name: 'c2', configure: true })).rejects.toMatchObject({
+      code: 'INVALID_ARGUMENT',
+    });
+  });
+});
+
 describe('records', () => {
   it('a saved file of an older version loads with the defaults of the new fields', async () => {
     const { writeFile: write, mkdir } = await import('node:fs/promises');

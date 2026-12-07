@@ -4,6 +4,7 @@ import { formatStart, startExitCode } from './start-output.js';
 import {
   agentOptions,
   COMMANDS_HELP,
+  configureOption,
   nameOption,
   specFromOptions,
   typeArg,
@@ -22,6 +23,7 @@ export default defineCommand({
   options: [
     nameOption,
     ...agentOptions,
+    configureOption,
     { flags: '-s, --start', description: 'start the workload after creation' },
   ],
   examples: [

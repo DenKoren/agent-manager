@@ -9,6 +9,7 @@ import { workloadContainers } from '../agent/containers.js';
 import { type AgentRecord, forwarderSpecs, proxyWanted } from '../agent/record.js';
 import { type AgentSpec, applySpec, newAgentRecord } from '../agent/spec.js';
 import { staleIssues } from '../agent/workload.js';
+import { agentType } from '../agent-types/index.js';
 import type { ContainerInfo } from '../backend/docker.js';
 import { sameSpec } from '../components/forwarders.js';
 import type { Context } from '../context.js';
@@ -146,8 +147,35 @@ async function connectNetworks(
  */
 export async function upsertAgent(
   ctx: Context,
-  spec: AgentSpec,
+  input: AgentSpec & UpsertFlags,
   { mustBeNew = false, needsType = false } = {},
+): Promise<{ record: AgentRecord; prepare: PrepareResult }> {
+  const { configure, ...spec } = input;
+  const { record, prepare } = await applyAndRestore(ctx, spec, mustBeNew, needsType);
+  if (configure) {
+    const type = agentType(record.type);
+    if (!type.configure) {
+      throw new SandboxError(
+        SandboxErrorCode.InvalidArgument,
+        `agents of the type '${type.type}' have no configuration step (--configure)`,
+      );
+    }
+    prepare.notes = await type.configure(ctx, record);
+  }
+  return { record, prepare };
+}
+
+/** Flags of the operations that make or change an agent. */
+export interface UpsertFlags {
+  /** Also change the configuration of another program (see the "configure" step of the type). */
+  configure?: boolean;
+}
+
+async function applyAndRestore(
+  ctx: Context,
+  spec: AgentSpec,
+  mustBeNew: boolean,
+  needsType: boolean,
 ): Promise<{ record: AgentRecord; prepare: PrepareResult }> {
   assertAgentName(spec.name);
   const existing = await ctx.state.get(spec.name);
@@ -171,7 +199,7 @@ export async function upsertAgent(
   return { record, prepare: await restoreAgent(ctx, record, { created: true }) };
 }
 
-export const prepareAgent = defineOperation<AgentSpec, PrepareResult>({
+export const prepareAgent = defineOperation<AgentSpec & UpsertFlags, PrepareResult>({
   name: 'prepareAgent',
   summary: 'Make an agent ready: create it, or restore all of its saved access',
   async run(ctx, spec) {

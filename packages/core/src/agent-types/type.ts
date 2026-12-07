@@ -33,6 +33,17 @@ export interface AgentTypeDefinition {
    * made at each use, so a new version of the type applies to saved agents.
    */
   commands?(ctx: Context, record: AgentRecord): AgentCommands;
+  /**
+   * The default container selector (see the record field "container"), made
+   * from the options. The record field replaces it.
+   */
+  container?(record: AgentRecord): string;
+  /**
+   * Change the configuration of another program so that it uses the sandbox
+   * (for example, add the drop zone mount to the Hermes configuration). It
+   * runs only when the user asks for it (--configure). Returns what it did.
+   */
+  configure?(ctx: Context, record: AgentRecord): Promise<string[]>;
   /** Prepare the files that the start command uses. It runs before each start. */
   prepare?(ctx: Context, record: AgentRecord): Promise<void>;
   /** Remove the files of the type (not the user data) when the agent is deleted. */

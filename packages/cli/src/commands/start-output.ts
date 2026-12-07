@@ -1,5 +1,5 @@
 import type { StartAgentResult } from '@agent-manager/core';
-import { accessSummary, formatIssues } from '../format.js';
+import { accessSummary, formatIssues, formatNotes } from '../format.js';
 import { type Output, paint } from '../output.js';
 
 /** The text output of a start (for "start" and "agents create --start"). */
@@ -22,6 +22,7 @@ export function formatStart(output: Output, result: StartAgentResult): string {
       ),
     );
   }
+  lines.push(...formatNotes(output, result.prepare.notes));
   if (result.prepare.issues.length > 0) lines.push(formatIssues(output, result.prepare.issues));
   return lines.join('\n');
 }

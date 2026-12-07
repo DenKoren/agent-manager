@@ -13,6 +13,7 @@
     "dist"
   ],
   "dependencies": {
-    "@agent-manager/contract": "workspace:*"
+    "@agent-manager/contract": "workspace:*",
+    "yaml": "2.9.1"
   }
 }

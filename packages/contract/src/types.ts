@@ -78,6 +78,8 @@ export interface PrepareResult {
   /** True if the agent did not exist before. */
   created: boolean;
   issues: RestoreIssue[];
+  /** What the tool changed outside of the sandbox (for example, a configuration file). */
+  notes?: string[];
 }
 
 export interface ConnectResult {

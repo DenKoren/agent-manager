@@ -73,8 +73,19 @@ export const agentOptions: OptionSpec[] = [
   ...commandOptions,
 ];
 
+/** The flag of the configuration step of a type (hermes-desktop: the Hermes configuration). */
+export const configureOption: OptionSpec = {
+  flags: '--configure',
+  description:
+    'also change the configuration of the other program (hermes-desktop: add the zone mount to Hermes)',
+};
+
 /** The agent spec from the command line: only the fields that were given. */
-export function specFromOptions(name: string, opts: OptionValues, type?: string): AgentSpec {
+export function specFromOptions(
+  name: string,
+  opts: OptionValues,
+  type?: string,
+): AgentSpec & { configure?: boolean } {
   const value = (flags: string) => optionValue(opts, parseFlags(flags).key);
   // All given type options: the library refuses the options that the type of the agent does not have.
   const options: Record<string, string> = {};
@@ -96,6 +107,7 @@ export function specFromOptions(name: string, opts: OptionValues, type?: string)
   }
   return {
     name,
+    ...(opts.configure === true ? { configure: true } : {}),
     ...(type ? { type } : {}),
     // The library checks the values (for example, the network mode).
     ...(fields as Partial<Pick<AgentSpec, keyof typeof fieldOptions>>),

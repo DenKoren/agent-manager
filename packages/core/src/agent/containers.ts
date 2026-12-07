@@ -1,4 +1,5 @@
 import { SandboxError, SandboxErrorCode } from '@agent-manager/contract';
+import { agentType } from '../agent-types/index.js';
 import type { ContainerInfo } from '../backend/docker.js';
 import type { Context } from '../context.js';
 import type { AgentRecord } from './record.js';
@@ -32,9 +33,9 @@ export function parseSelector(text: string): ContainerSelector {
   return { labels };
 }
 
-/** The selector of an agent. Default: the container with the name of the agent. */
+/** The selector of an agent: its own, else the one of its type, else the agent name. */
 export function selectorOf(record: AgentRecord): ContainerSelector {
-  return parseSelector(record.container || record.name);
+  return parseSelector(record.container || agentType(record.type).container?.(record) || record.name);
 }
 
 /** True if the tool owns the container (found by name), false if another program makes it. */

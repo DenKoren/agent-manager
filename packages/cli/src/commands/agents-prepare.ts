@@ -1,6 +1,6 @@
 import { formatPrepare } from '../format.js';
 import { defineCommand, str } from '../spec.js';
-import { agentOptions, specFromOptions } from './type-options.js';
+import { agentOptions, configureOption, specFromOptions } from './type-options.js';
 
 export const prepareDescription =
   'Make the agent ready for its workload. For a new name, make the agent (as "agents create").\n' +
@@ -13,7 +13,7 @@ export default defineCommand({
   summary: 'Make an agent ready: create it, or restore all of its saved access',
   description: prepareDescription,
   args: [{ name: 'agent', complete: 'agent' }],
-  options: agentOptions,
+  options: [...agentOptions, configureOption],
   examples: [
     'agent-manager agents prepare hermes',
     'agent-manager agent prepare hermes && docker compose up -d',

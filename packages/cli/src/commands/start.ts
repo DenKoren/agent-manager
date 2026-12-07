@@ -1,6 +1,13 @@
 import { str as arg, defineCommand, optionValue } from '../spec.js';
 import { formatStart, startExitCode } from './start-output.js';
-import { agentOptions, COMMANDS_HELP, specFromOptions, typeHelp, typeOption } from './type-options.js';
+import {
+  agentOptions,
+  COMMANDS_HELP,
+  configureOption,
+  specFromOptions,
+  typeHelp,
+  typeOption,
+} from './type-options.js';
 
 export default defineCommand({
   path: ['start'],
@@ -12,7 +19,7 @@ export default defineCommand({
     'If the agent does not exist, give --type to make it. The options change the saved settings.\n' +
     `${COMMANDS_HELP}\nTypes:\n${typeHelp()}`,
   args: [{ name: 'agent', complete: 'agent' }],
-  options: [typeOption, ...agentOptions],
+  options: [typeOption, ...agentOptions, configureOption],
   examples: [
     'agent-manager start hermes',
     'agent-manager start hermes --type hermes --path ~/src/hermes-agent',

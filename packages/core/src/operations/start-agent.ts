@@ -2,10 +2,10 @@ import type { PrepareResult } from '@agent-manager/contract';
 import type { AgentSpec } from '../agent/spec.js';
 import { startWorkload } from '../agent/workload.js';
 import { defineOperation } from '../operation.js';
-import { upsertAgent } from './prepare-agent.js';
+import { type UpsertFlags, upsertAgent } from './prepare-agent.js';
 import { syncLinks } from './shared.js';
 
-export interface StartAgentInput extends AgentSpec {
+export interface StartAgentInput extends AgentSpec, UpsertFlags {
   /** Show the output of the start command in the terminal. */
   interactive?: boolean;
   /** Fail with AGENT_EXISTS if the agent exists (for "create --start"). */
