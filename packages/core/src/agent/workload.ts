@@ -3,6 +3,7 @@ import { agentType } from '../agent-types/index.js';
 import type { ContainerInfo } from '../backend/docker.js';
 import type { Context } from '../context.js';
 import { shellJoin } from '../exec/shell-quote.js';
+import { ownsContainer, runningContainers, workloadContainers } from './containers.js';
 import { type AgentCommands, type AgentRecord, COMMAND_KEYS } from './record.js';
 import { workloadSetup } from './setup.js';
 
@@ -54,33 +55,36 @@ export async function startWorkload(
   await agentType(record.type).prepare?.(ctx, record);
   const { start } = agentCommands(ctx, record);
   if (!start) {
-    const container = await ctx.docker.container(record.name);
-    if (!container) {
+    const containers = await workloadContainers(ctx, record);
+    if (containers.length === 0) {
       throw new SandboxError(
         SandboxErrorCode.WorkloadMissing,
         `workload '${record.name}' not found. Give a start command (--start-command), make the container ` +
           `with "agent-manager run ${record.name} -d IMAGE ...", or see "agent-manager agents show ${record.name}".`,
       );
     }
-    checkWorkloadMount(ctx, record.name, container);
-    if (!container.running) await ctx.docker.start(record.name);
+    for (const container of containers) {
+      checkWorkloadMount(ctx, record.name, container);
+      if (!container.running) await ctx.docker.start(container.name);
+    }
     return { exitCode: 0, output: '', issues: [] };
   }
   const result = await ctx.host.run(start, commandEnv(ctx, record), interactive);
   const issues: RestoreIssue[] = [];
   if (result.code === 0) {
-    const container = await ctx.docker.container(record.name);
-    if (!container) {
+    const containers = await workloadContainers(ctx, record);
+    if (containers.length === 0) {
       issues.push({
         kind: 'environment',
         item: 'workload',
-        message: `the start command made no container with the name '${record.name}'`,
+        message: `the start command made no workload container (${record.container || `name '${record.name}'`})`,
       });
-    } else {
+    }
+    for (const container of containers) {
       try {
         checkWorkloadMount(ctx, record.name, container);
       } catch (error) {
-        issues.push({ kind: 'environment', item: 'workload', message: (error as Error).message });
+        issues.push({ kind: 'environment', item: container.name, message: (error as Error).message });
       }
     }
   }
@@ -98,26 +102,43 @@ export async function stopWorkload(ctx: Context, record: AgentRecord): Promise<v
     }
     return;
   }
-  const container = await ctx.docker.container(record.name);
-  if (container?.running) await ctx.docker.stop(record.name);
+  for (const container of await runningContainers(ctx, record)) await ctx.docker.stop(container.name);
 }
 
-/** Remove the workload container and the files of the type. */
+/**
+ * Remove the workload container and the files of the type. Containers that
+ * another program makes (found by labels) stay: that program owns them.
+ */
 export async function removeWorkload(ctx: Context, record: AgentRecord): Promise<void> {
-  await ctx.docker.remove(record.name);
+  if (ownsContainer(record)) {
+    for (const container of await workloadContainers(ctx, record)) await ctx.docker.remove(container.name);
+  }
   await agentType(record.type).cleanup?.(ctx, record);
 }
 
-/** The workload container. Fails with WORKLOAD_MISSING or WORKLOAD_NOT_RUNNING. */
-export async function requireRunning(ctx: Context, name: string): Promise<void> {
-  const container = await ctx.docker.container(name);
-  if (!container) throw new SandboxError(SandboxErrorCode.WorkloadMissing, `workload '${name}' not found`);
-  if (!container.running) {
-    throw new SandboxError(
-      SandboxErrorCode.WorkloadNotRunning,
-      `workload '${name}' is not running. Start it with "agent-manager start ${name}".`,
-    );
-  }
+/**
+ * A running container that mounts the zone but cannot see it: it started
+ * before the zone (for example, after a restart). Only a new start fixes it.
+ */
+export async function isStale(ctx: Context, record: AgentRecord, container: ContainerInfo): Promise<boolean> {
+  const mountsZone = container.mounts.some((m) => m.destination === ctx.config.mountTarget);
+  return container.running && mountsZone && !(await ctx.zone.workloadSees(record.name, container.pid));
+}
+
+export async function staleIssues(
+  ctx: Context,
+  record: AgentRecord,
+  container: ContainerInfo,
+): Promise<RestoreIssue[]> {
+  if (!(await isStale(ctx, record, container))) return [];
+  return [
+    {
+      kind: 'environment',
+      item: container.name,
+      message:
+        'the workload started before the drop zone (for example, after a restart). Restart the workload.',
+    },
+  ];
 }
 
 /**

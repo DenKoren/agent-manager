@@ -19,6 +19,10 @@ export default defineCommand({
       flags: '--auto-mount',
       description: 'attach the directory of each session at its host path (read-write)',
     },
+    {
+      flags: '-c, --container <name>',
+      description: 'the container, if the agent has more than one (name or ID)',
+    },
   ],
   passThrough: true,
   examples: [
@@ -30,6 +34,7 @@ export default defineCommand({
       name: str(args, 'agent'),
       args: list(args, 'args'),
       ...(opts.autoMount === true ? { autoMount: true } : {}),
+      ...(typeof opts.container === 'string' ? { container: opts.container } : {}),
     });
     return result.exitCode;
   },

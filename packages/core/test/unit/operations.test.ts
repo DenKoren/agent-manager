@@ -24,6 +24,7 @@ function fakeContext(stateDir: string) {
   const mounts = new Map<string, ActiveMount[]>();
   const forwarders = new Map<string, ForwarderStatus[]>();
   let container: ContainerInfo | null = null;
+  let labeled: ContainerInfo[] = [];
   const ctx = {
     config: loadConfig({}, { stateDir }),
     state: new StateStore(stateDir),
@@ -93,11 +94,14 @@ function fakeContext(stateDir: string) {
     },
     docker: {
       container: vi.fn(async () => container),
+      containers: vi.fn(async (_labels: Record<string, string>) => labeled),
       network: vi.fn(async (name: string) => ({ name, internal: true, subnets: [], labels: {} })),
       connect: vi.fn(async () => {}),
       disconnect: vi.fn(async () => {}),
       raw: vi.fn(async (_args: string[], _opts?: unknown) => ({ code: 0, stdout: '', stderr: '' })),
-      start: vi.fn(async () => {}),
+      start: vi.fn(async () => {
+        if (container) container = { ...container, running: true };
+      }),
       stop: vi.fn(async () => {}),
       remove: vi.fn(async () => {}),
     },
@@ -108,6 +112,9 @@ function fakeContext(stateDir: string) {
     forwarders,
     setContainer(c: ContainerInfo | null) {
       container = c;
+    },
+    setLabeled(list: ContainerInfo[]) {
+      labeled = list;
     },
   };
 }
@@ -467,6 +474,53 @@ describe('agent types and groups', () => {
     } finally {
       await rm(repo, { recursive: true, force: true });
     }
+  });
+});
+
+describe('containers found by labels', () => {
+  const box = (name: string, running = true): ContainerInfo => ({
+    id: `${name}-id`,
+    name,
+    running,
+    status: running ? 'running' : 'exited',
+    pid: 7,
+    labels: { 'hermes-agent': '1', 'hermes-task-id': name },
+    mounts: [
+      { source: '/srv/agent-manager/d', destination: '/mnt/dyn', propagation: 'rslave', readWrite: true },
+    ],
+    networks: [],
+  });
+
+  it('applies mounts and links to all containers; shell needs a choice when there are many', async () => {
+    await toolkit.createAgent({ name: 'd', container: 'label=hermes-agent=1,hermes-profile=default' });
+    expect(await fake.ctx.state.get('d')).toMatchObject({
+      container: 'label=hermes-agent=1,hermes-profile=default',
+    });
+    await expect(toolkit.createAgent({ name: 'e', container: 'label=nokey' })).rejects.toMatchObject({
+      code: 'INVALID_ARGUMENT',
+    });
+    fake.setLabeled([box('hermes-aaaa'), box('hermes-bbbb'), box('hermes-cccc', false)]);
+    expect((await toolkit.getAgent({ name: 'd' })).workload).toBe('running');
+    await toolkit.addMount({ agent: 'd', hostPath: hostDir, name: 'p', samePath: true });
+    expect(fake.ctx.docker.containers).toHaveBeenCalledWith({
+      'hermes-agent': '1',
+      'hermes-profile': 'default',
+    });
+    expect(fake.ctx.links.link.mock.calls.map((c) => c[0])).toEqual(['hermes-aaaa', 'hermes-bbbb']);
+
+    const error = await toolkit.openShell({ name: 'd' }).catch((e: Error) => e);
+    expect(error).toMatchObject({ code: 'INVALID_ARGUMENT' });
+    expect((error as Error).message).toContain('hermes-bbbb');
+    await toolkit.openShell({ name: 'd', container: 'hermes-bbbb', command: ['id'] });
+    expect(fake.ctx.docker.raw.mock.calls.at(-1)?.[0]).toEqual(['exec', '-i', 'hermes-bbbb', 'id']);
+    await expect(toolkit.openShell({ name: 'd', container: 'hermes-cccc' })).rejects.toMatchObject({
+      code: 'WORKLOAD_NOT_RUNNING',
+    });
+
+    // Another program owns the containers: delete --force leaves them.
+    await expect(toolkit.deleteAgent({ name: 'd' })).rejects.toMatchObject({ code: 'AGENT_IN_USE' });
+    await toolkit.deleteAgent({ name: 'd', force: true });
+    expect(fake.ctx.docker.remove).not.toHaveBeenCalled();
   });
 });
 

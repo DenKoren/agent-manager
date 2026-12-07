@@ -47,6 +47,11 @@ export interface AgentRecord {
   type: string;
   /** Group: the workloads of one group share an internal network. Empty: no group. */
   group: string;
+  /**
+   * How to find the workload containers: a name, or "label=KEY=VALUE,..." for
+   * containers that another program makes. Empty: the container with the agent name.
+   */
+  container: string;
   mounts: MountSpec[];
   ports: PortGrant[];
   web: string[];
@@ -63,6 +68,7 @@ const DEFAULTS: Omit<AgentRecord, 'name' | 'createdAt'> = {
   version: 1,
   type: 'custom',
   group: '',
+  container: '',
   mounts: [],
   ports: [],
   web: [],

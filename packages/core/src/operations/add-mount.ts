@@ -1,6 +1,7 @@
 import { realpath, stat } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
 import { type MountInfo, SandboxError, SandboxErrorCode } from '@agent-manager/contract';
+import { workloadContainers } from '../agent/containers.js';
 import { checkWorkloadMount } from '../agent/workload.js';
 import { defineOperation } from '../operation.js';
 import { assertMountName } from '../validate.js';
@@ -46,14 +47,17 @@ export const addMount = defineOperation<AddMountInput, MountInfo>({
     };
 
     await ensureZone(ctx, record.name);
-    const container = await ctx.docker.container(record.name);
-    if (container) checkWorkloadMount(ctx, record.name, container);
-    await ctx.zone.bind(record.name, spec, container?.running ? container.pid : undefined);
-    // The link needs a running workload. Otherwise, "start" makes it.
-    if (spec.samePath && container?.running) {
+    const containers = await workloadContainers(ctx, record);
+    for (const container of containers) checkWorkloadMount(ctx, record.name, container);
+    const running = containers.filter((c) => c.running);
+    // With one running container, the bind also checks that it sees the zone.
+    await ctx.zone.bind(record.name, spec, running.length === 1 ? running[0]?.pid : undefined);
+    // The links need a running workload. Otherwise, "start" (or "watch") makes them.
+    if (spec.samePath) {
       try {
-        await ctx.links.link(record.name, spec);
+        for (const container of running) await ctx.links.link(container.name, spec);
       } catch (error) {
+        for (const container of running) await ctx.links.unlink(container.name, spec).catch(() => {});
         await ctx.zone.unbind(record.name, spec.name, true);
         throw error;
       }

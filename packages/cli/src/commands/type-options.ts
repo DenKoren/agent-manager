@@ -23,10 +23,19 @@ export const typeOption: OptionSpec = {
   complete: agentTypeNames,
 };
 
-const groupOption: OptionSpec = {
-  flags: '-g, --group <group>',
-  description: 'group: the workloads of one group can reach each other (saved)',
-};
+/** Options for plain text fields of the agent record. */
+const fieldOptions = {
+  group: {
+    flags: '-g, --group <group>',
+    description: 'group: the workloads of one group can reach each other (saved)',
+  },
+  container: {
+    flags: '--container-selector <selector>',
+    description:
+      'how to find the workload containers: a name, or "label=KEY=VALUE,..." for containers that another ' +
+      'program makes (saved; default: the agent name)',
+  },
+} satisfies Record<string, OptionSpec>;
 
 /** The options of all types. An option key that more than one type has is one option. */
 function typeOptions(): OptionSpec[] {
@@ -51,7 +60,11 @@ const commandOptions: OptionSpec[] = COMMAND_KEYS.map((key) => ({
 }));
 
 /** All options that set the fields of an agent: group, type options and commands. */
-export const agentOptions: OptionSpec[] = [groupOption, ...typeOptions(), ...commandOptions];
+export const agentOptions: OptionSpec[] = [
+  ...Object.values(fieldOptions),
+  ...typeOptions(),
+  ...commandOptions,
+];
 
 /** The agent spec from the command line: only the fields that were given. */
 export function specFromOptions(name: string, opts: OptionValues, type?: string): AgentSpec {
@@ -69,11 +82,15 @@ export function specFromOptions(name: string, opts: OptionValues, type?: string)
     const v = value(COMMANDS[key].flag);
     if (v !== undefined) commands[key] = v;
   }
-  const group = value(groupOption.flags);
+  const fields: Partial<Record<keyof typeof fieldOptions, string>> = {};
+  for (const [key, option] of Object.entries(fieldOptions)) {
+    const v = value(option.flags);
+    if (v !== undefined) fields[key as keyof typeof fieldOptions] = v;
+  }
   return {
     name,
     ...(type ? { type } : {}),
-    ...(group !== undefined ? { group } : {}),
+    ...fields,
     ...(Object.keys(options).length > 0 ? { options } : {}),
     ...(Object.keys(commands).length > 0 ? { commands } : {}),
   };

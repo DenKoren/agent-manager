@@ -2,8 +2,9 @@ import { stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, resolve } from 'node:path';
 import { SandboxError, SandboxErrorCode } from '@agent-manager/contract';
+import { selectContainer } from '../agent/containers.js';
 import type { AgentRecord } from '../agent/record.js';
-import { agentCommands, requireRunning } from '../agent/workload.js';
+import { agentCommands } from '../agent/workload.js';
 import type { Context } from '../context.js';
 import { defineOperation } from '../operation.js';
 import { addMount } from './add-mount.js';
@@ -19,6 +20,8 @@ export interface RunAcpInput {
    * make an empty directory for a temporary or missing path.
    */
   autoMount?: boolean;
+  /** The container, if the agent has more than one (a name or the start of an ID). */
+  container?: string;
 }
 
 /** The ACP requests that give the working directory of a session. */
@@ -49,7 +52,13 @@ function freeMountName(record: AgentRecord, path: string): string {
 }
 
 /** Make one session directory available in the workload at its host path. */
-async function makeAvailable(ctx: Context, agent: string, user: string | undefined, path: string) {
+async function makeAvailable(
+  ctx: Context,
+  agent: string,
+  container: string,
+  user: string | undefined,
+  path: string,
+) {
   const record = await requireRecord(ctx, agent);
   if (record.mounts.some((m) => m.samePath && within(path, m.hostPath))) return;
   if ((await isHostDirectory(path)) && !TEMP_ROOTS.some((root) => within(path, root))) {
@@ -69,7 +78,7 @@ async function makeAvailable(ctx: Context, agent: string, user: string | undefin
     'exec',
     '-u',
     '0',
-    agent,
+    container,
     'sh',
     '-c',
     `[ -e "$1" ] || { mkdir -p "$1" && ${owner}; }`,
@@ -97,12 +106,12 @@ export const runAcp = defineOperation<RunAcpInput, { exitCode: number }>({
         `agent '${input.name}' has no ACP command. Set it with "agent-manager agents set ${input.name} --acp-command CMD".`,
       );
     }
-    await requireRunning(ctx, input.name);
+    const container = await selectContainer(ctx, record, input.container);
     const args = [
       'exec',
       '-i',
       ...(user ? ['-u', user] : []),
-      input.name,
+      container.name,
       'sh',
       '-c',
       `exec ${acp} "$@"`,
@@ -126,7 +135,7 @@ export const runAcp = defineOperation<RunAcpInput, { exitCode: number }>({
       for (const dir of dirs) {
         if (typeof dir !== 'string' || !dir.startsWith('/')) continue;
         try {
-          await makeAvailable(ctx, input.name, user, resolve(dir));
+          await makeAvailable(ctx, input.name, container.name, user, resolve(dir));
         } catch (error) {
           process.stderr.write(`agent-manager: cannot make ${dir} available: ${message(error)}\n`);
         }

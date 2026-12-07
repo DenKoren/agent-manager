@@ -1,4 +1,5 @@
 import { SandboxError, SandboxErrorCode } from '@agent-manager/contract';
+import { ownsContainer, workloadContainers } from '../agent/containers.js';
 import { removeWorkload } from '../agent/workload.js';
 import { defineOperation } from '../operation.js';
 import { requireRecord } from './shared.js';
@@ -8,10 +9,12 @@ export const deleteAgent = defineOperation<{ name: string; force?: boolean }, vo
   summary: 'Remove an agent and all of its access (with force: also its workload)',
   async run(ctx, { name, force }) {
     const record = await requireRecord(ctx, name);
-    if (!force && (await ctx.docker.container(name))) {
+    if (!force && (await workloadContainers(ctx, record)).length > 0) {
       throw new SandboxError(
         SandboxErrorCode.AgentInUse,
-        `the workload '${name}' exists. Remove it first (docker rm -f ${name}), or use --force.`,
+        ownsContainer(record)
+          ? `the workload '${name}' exists. Remove it first (docker rm -f ${name}), or use --force.`
+          : `agent '${name}' has workload containers. Use --force (the containers stay: another program owns them).`,
       );
     }
     await removeWorkload(ctx, record);

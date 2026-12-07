@@ -1,4 +1,5 @@
 import type { MountInfo, NetworkAccess } from '@agent-manager/contract';
+import { workloadContainers } from '../agent/containers.js';
 import type { AgentCommands } from '../agent/record.js';
 import { type WorkloadSetup, workloadSetup } from '../agent/setup.js';
 import { agentCommands } from '../agent/workload.js';
@@ -24,13 +25,13 @@ export const getAgentStatus = defineOperation<{ name: string }, AgentStatus>({
   summary: 'Show all information about one agent',
   async run(ctx, { name }) {
     const record = await requireRecord(ctx, name);
-    const [container, mounts, network] = await Promise.all([
-      ctx.docker.container(name),
+    const [containers, mounts, network] = await Promise.all([
+      workloadContainers(ctx, record),
       listMounts.run(ctx, { agent: name }),
       getNetworkAccess.run(ctx, { agent: name }),
     ]);
     return {
-      agent: agentInfo(record, container),
+      agent: agentInfo(record, containers),
       mounts,
       network,
       setup: workloadSetup(ctx, name, record.group),

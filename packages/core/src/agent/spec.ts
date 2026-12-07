@@ -1,6 +1,7 @@
 import { SandboxError, SandboxErrorCode } from '@agent-manager/contract';
 import { agentType } from '../agent-types/index.js';
 import { assertAgentName, assertName } from '../validate.js';
+import { parseSelector } from './containers.js';
 import { type AgentRecord, COMMAND_KEYS, newRecord } from './record.js';
 
 /**
@@ -8,7 +9,7 @@ import { type AgentRecord, COMMAND_KEYS, newRecord } from './record.js';
  * set. A field that is not given stays as it is.
  */
 export type AgentSpec = Pick<AgentRecord, 'name'> &
-  Partial<Pick<AgentRecord, 'type' | 'group' | 'options' | 'commands'>>;
+  Partial<Pick<AgentRecord, 'type' | 'group' | 'container' | 'options' | 'commands'>>;
 
 /** A new record: the defaults of the type, then the spec. */
 export async function newAgentRecord(spec: AgentSpec): Promise<AgentRecord> {
@@ -38,6 +39,11 @@ export async function applySpec(record: AgentRecord, spec: AgentSpec, isNew = fa
   }
   if (spec.group !== undefined && spec.group !== record.group) {
     record.group = spec.group === '' ? '' : assertName('group name', spec.group);
+    changed = true;
+  }
+  if (spec.container !== undefined && spec.container !== record.container) {
+    if (spec.container !== '') parseSelector(spec.container);
+    record.container = spec.container;
     changed = true;
   }
   const type = agentType(record.type);

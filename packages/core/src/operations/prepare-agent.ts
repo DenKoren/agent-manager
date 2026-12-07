@@ -5,8 +5,10 @@ import {
   SandboxError,
   SandboxErrorCode,
 } from '@agent-manager/contract';
+import { workloadContainers } from '../agent/containers.js';
 import { type AgentRecord, forwarderSpecs, proxyWanted } from '../agent/record.js';
 import { type AgentSpec, applySpec, newAgentRecord } from '../agent/spec.js';
+import { staleIssues } from '../agent/workload.js';
 import { sameSpec } from '../components/forwarders.js';
 import type { Context } from '../context.js';
 import { defineOperation } from '../operation.js';
@@ -88,42 +90,35 @@ export async function restoreAgent(
     issues.push({ kind: 'web', item: agent, message: message(error) });
   }
 
-  // Full networks. Docker keeps them for an existing workload; connect the missing ones.
-  const container = await ctx.docker.container(agent);
-  if (container) {
+  // The workload containers: full networks, the group network, and a check that they see the zone.
+  const containers = await workloadContainers(ctx, record);
+  const groups = await ctx.network.groupNetworks();
+  for (const container of containers) {
+    // Docker keeps the networks of an existing container; connect the missing ones.
     for (const network of record.networks) {
       if (container.networks.includes(network)) continue;
       try {
-        await ctx.docker.connect(network, agent);
+        await ctx.docker.connect(network, container.name);
       } catch (error) {
         issues.push({ kind: 'network', item: network, message: message(error) });
       }
     }
-    // The group network: connect the workload to its group, disconnect it from other groups.
-    const groups = await ctx.network.groupNetworks();
+    // Connect the workload to its group, and disconnect it from other groups.
     for (const network of container.networks) {
-      if (groups.includes(network) && network !== groupNetwork) await ctx.docker.disconnect(network, agent);
+      if (groups.includes(network) && network !== groupNetwork)
+        await ctx.docker.disconnect(network, container.name);
     }
     if (groupNetwork && !container.networks.includes(groupNetwork)) {
       try {
-        await ctx.docker.connect(groupNetwork, agent);
+        await ctx.docker.connect(groupNetwork, container.name);
       } catch (error) {
         issues.push({ kind: 'network', item: groupNetwork, message: message(error) });
       }
     }
-    // A running workload that started before the zone cannot see it. Tell the user.
-    const mountsZone = container.mounts.some((m) => m.destination === ctx.config.mountTarget);
-    if (container.running && mountsZone && !(await ctx.zone.workloadSees(agent, container.pid))) {
-      issues.push({
-        kind: 'environment',
-        item: agent,
-        message:
-          'the workload started before the drop zone (for example, after a restart). Restart the workload.',
-      });
-    }
+    issues.push(...(await staleIssues(ctx, record, container)));
   }
 
-  return { agent: agentInfo(record, container), created, issues };
+  return { agent: agentInfo(record, containers), created, issues };
 }
 
 /**

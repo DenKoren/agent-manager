@@ -5,6 +5,7 @@ import {
   SandboxErrorCode,
   type WorkloadState,
 } from '@agent-manager/contract';
+import { runningContainers } from '../agent/containers.js';
 import { type AgentRecord, forwarderSpecs, proxyWanted } from '../agent/record.js';
 import type { ContainerInfo } from '../backend/docker.js';
 import type { Context } from '../context.js';
@@ -19,9 +20,10 @@ export async function requireRecord(ctx: Context, name: string): Promise<AgentRe
   return record;
 }
 
-export function workloadState(container: ContainerInfo | null): WorkloadState {
-  if (!container) return 'missing';
-  return container.running ? 'running' : 'stopped';
+/** The state of a workload: running if one of its containers runs. */
+export function workloadState(containers: readonly ContainerInfo[]): WorkloadState {
+  if (containers.length === 0) return 'missing';
+  return containers.some((c) => c.running) ? 'running' : 'stopped';
 }
 
 /** Agent information with the type and the group of the agent. */
@@ -31,14 +33,14 @@ export interface AgentSummary extends AgentInfo {
   options: Record<string, string>;
 }
 
-export function agentInfo(record: AgentRecord, container: ContainerInfo | null): AgentSummary {
+export function agentInfo(record: AgentRecord, containers: readonly ContainerInfo[]): AgentSummary {
   return {
     name: record.name,
     type: record.type,
     options: { ...record.options },
     ...(record.group ? { group: record.group } : {}),
     createdAt: record.createdAt,
-    workload: workloadState(container),
+    workload: workloadState(containers),
     mounts: record.mounts.length,
     ports: record.ports.length,
     web: record.web.length,
@@ -98,11 +100,15 @@ export function message(error: unknown): string {
  */
 export async function syncLinks(ctx: Context, record: AgentRecord): Promise<RestoreIssue[]> {
   const issues: RestoreIssue[] = [];
-  for (const mount of record.mounts.filter((m) => m.samePath)) {
-    try {
-      await ctx.links.link(record.name, mount);
-    } catch (error) {
-      issues.push({ kind: 'mount', item: mount.name, message: message(error) });
+  const mounts = record.mounts.filter((m) => m.samePath);
+  if (mounts.length === 0) return issues;
+  for (const container of await runningContainers(ctx, record)) {
+    for (const mount of mounts) {
+      try {
+        await ctx.links.link(container.name, mount);
+      } catch (error) {
+        issues.push({ kind: 'mount', item: mount.name, message: message(error) });
+      }
     }
   }
   return issues;

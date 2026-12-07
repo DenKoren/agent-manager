@@ -7,7 +7,8 @@ import type { SandboxConfig } from '../config.js';
  * Symbolic links in the workload for "same path" mounts: the mount is at
  * <drop zone>/<name>, and a link at the host path points to it. The links are
  * in the container, so they need a running workload, and they are made again
- * after each start (a new container has no links).
+ * after each start (a new container has no links). The methods take the
+ * name or ID of one workload container.
  */
 export class WorkloadLinks {
   constructor(
@@ -19,10 +20,14 @@ export class WorkloadLinks {
     return `${this.config.mountTarget}/${mount.name}`;
   }
 
-  async link(agent: string, mount: MountSpec): Promise<void> {
-    const r = await this.docker.exec(agent, ['sh', '-c', LINK, 'sh', this.target(mount), mount.hostPath], {
-      user: '0',
-    });
+  async link(container: string, mount: MountSpec): Promise<void> {
+    const r = await this.docker.exec(
+      container,
+      ['sh', '-c', LINK, 'sh', this.target(mount), mount.hostPath],
+      {
+        user: '0',
+      },
+    );
     if (r.code === WorkloadExit.PathTaken) {
       throw new SandboxError(
         SandboxErrorCode.InvalidArgument,
@@ -32,13 +37,13 @@ export class WorkloadLinks {
     if (r.code !== 0) {
       throw new SandboxError(
         SandboxErrorCode.BackendFailure,
-        `cannot make the link ${mount.hostPath} in the workload of '${agent}': ${r.stderr.trim() || 'unknown error'}`,
+        `cannot make the link ${mount.hostPath} in the workload container '${container}': ${r.stderr.trim() || 'unknown error'}`,
       );
     }
   }
 
-  async unlink(agent: string, mount: MountSpec): Promise<void> {
-    await this.docker.exec(agent, ['sh', '-c', UNLINK, 'sh', mount.hostPath, this.target(mount)], {
+  async unlink(container: string, mount: MountSpec): Promise<void> {
+    await this.docker.exec(container, ['sh', '-c', UNLINK, 'sh', mount.hostPath, this.target(mount)], {
       user: '0',
     });
   }

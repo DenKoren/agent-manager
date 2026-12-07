@@ -13,6 +13,10 @@ export default defineCommand({
   ],
   options: [
     { flags: '-u, --user <user>', description: 'the user in the container (default: the agent user)' },
+    {
+      flags: '-c, --container <name>',
+      description: 'the container, if the agent has more than one (name or ID)',
+    },
   ],
   passThrough: true,
   examples: [
@@ -27,6 +31,7 @@ export default defineCommand({
       tty: process.stdin.isTTY === true && process.stdout.isTTY === true,
       command: list(args, 'command'),
       user: typeof options.user === 'string' ? options.user : undefined,
+      ...(typeof options.container === 'string' ? { container: options.container } : {}),
     });
     return result.exitCode;
   },

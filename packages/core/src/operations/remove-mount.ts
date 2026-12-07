@@ -1,4 +1,5 @@
 import { SandboxError, SandboxErrorCode } from '@agent-manager/contract';
+import { runningContainers } from '../agent/containers.js';
 import { defineOperation } from '../operation.js';
 import { assertMountName } from '../validate.js';
 import { requireRecord } from './shared.js';
@@ -18,8 +19,9 @@ export const removeMount = defineOperation<{ agent: string; name: string; force?
         `agent '${record.name}' has no mount '${input.name}'`,
       );
     }
-    if (spec?.samePath && (await ctx.docker.container(record.name))?.running) {
-      await ctx.links.unlink(record.name, spec);
+    if (spec?.samePath) {
+      for (const container of await runningContainers(ctx, record))
+        await ctx.links.unlink(container.name, spec);
     }
     if (active) await ctx.zone.unbind(record.name, input.name, input.force ?? false);
     if (saved) {
