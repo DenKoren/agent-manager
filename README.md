@@ -50,9 +50,10 @@ repository. The repository does not change. The path is saved, so `start hermes`
 | `stop NAME`                                                               | Stop the workload. Its access stays saved.                                                     |
 | `status NAME`                                                             | All information about an agent.                                                                |
 | `ls`                                                                      | List all agents (short form of `agents list`).                                                 |
-| `shell [-u USER] NAME [COMMAND...]`                                       | Open bash in the running workload (or run a command), as the agent user.                       |
+| `shell [-u USER] [-c CONTAINER] NAME [COMMAND...]`                        | Open bash in the running workload (or run a command), as the agent user.                       |
 | `acp NAME`                                                                | Run the ACP command of the agent on stdin/stdout (agent command for bb and other ACP clients). |
 | `run NAME DOCKER_ARGS...`                                                 | Prepare a custom agent, then `docker run` its workload.                                        |
+| `watch [--remove-stale] [--install]`                                      | Keep all agents ready: restore them when Docker starts, set up new workload containers.        |
 | `agents list\|show\|create\|prepare\|set\|delete` (or `agent ...`)        | Manage agents. `set` changes the commands and settings of an agent.                            |
 | `mounts add\|rm\|ls` (or `mount ...`)                                     | Host directories of an agent.                                                                  |
 | `net allow\|deny\|web-allow\|web-deny\|internet\|connect\|disconnect\|ls` | Network access.                                                                                |
@@ -86,6 +87,47 @@ All commands: `agent-manager --help`, and `agent-manager <command> --help`. Add 
 shows how to run the hermes agent in a sandbox, with the real names of your agent, and
 `agent-manager guide hermes --override > docker-compose.override.yml` writes the Compose override
 for the hermes-agent repository. The tool does not change compose files itself.
+`agent-manager guide hermes-desktop` shows how to give directories to the sandboxes of
+Hermes Desktop (see below).
+
+### Hermes Desktop and other programs that make their own containers
+
+Some programs make their workload containers themselves. Hermes Desktop, for example, makes a
+sandbox container for its terminal tools, with a random name, and controls its network with an
+egress proxy. agent-manager can still attach directories to such containers while they run:
+
+- `--container-selector 'label=KEY=VALUE,...'` finds the containers by their labels. All matching
+  containers get the mounts and the same-path links. `shell` and `acp` list them; `--container NAME`
+  selects one. `stop` and `agents delete --force` do not stop or remove them.
+- `--network external` leaves the network to the other program: the tool makes no network, proxy
+  or forwarders, and the `net` commands refuse.
+- The containers must bind the drop zone. `status` gives the flag:
+  `--mount=type=bind,source=/srv/agent-manager/NAME,target=/mnt/dyn,bind-propagation=rslave`.
+
+The `hermes-desktop` type sets all of this for a Hermes profile:
+
+```sh
+agent-manager agent create hermes-desktop --configure    # adds the --mount flag to ~/.hermes/config.yaml
+agent-manager watch --remove-stale --install             # keep the zone ready (launchd, at login)
+docker rm -f $(docker ps -aq --filter label=hermes-agent=1)   # once: Hermes makes new sandboxes with the mount
+agent-manager mount add --rw hermes-desktop ~/work/project
+agent-manager status hermes-desktop                      # each sandbox: ZONE MOUNT rslave
+```
+
+`--configure` adds or updates one line in `terminal.docker_extra_args` of the Hermes configuration
+of the profile (`--profile NAME`, `--hermes-config FILE`); it keeps the comments and the other
+settings, and saves a backup next to the file.
+
+### Keep agents ready: watch
+
+`agent-manager watch` waits for Docker, restores all agents (drop zones, mounts, networks), then
+follows the container starts. For each new container of an agent, it checks the zone mount and
+makes the same-path links. When Docker restarts, it restores the agents again. A container that
+started before its zone (for example, after a restart of the computer) cannot see the mounts;
+with `--remove-stale`, `watch` removes such containers when another program makes them (Hermes
+makes new ones), and restarts the containers of this tool. `watch --install` runs `watch` with the
+same flags at login with launchd (log: `~/Library/Logs/agent-manager-watch.log`);
+`watch --uninstall` removes it.
 
 ### Agent commands
 
@@ -236,6 +278,8 @@ forwarder containers usually start again, but the saved state is the reference. 
 agent-manager start hermes                              # restore all access, then start the workload
 agent-manager agent prepare hermes && docker compose up -d    # with Docker Compose
 ```
+
+With `agent-manager watch` (see above), the agents are restored when Docker starts.
 
 `prepare` attaches the saved directories again, makes missing or changed forwarders again,
 writes the proxy allowlist and internet mode, and connects the saved networks. It reports the items that it

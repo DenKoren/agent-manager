@@ -361,7 +361,7 @@ describe('guides', () => {
     expect(override).toContain('HERMES_YOLO_MODE=1');
     expect(guide.sections.map((s) => s.heading)).toContain('1. Start hermes');
     await expect(toolkit.getGuide({ topic: 'nope' })).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
-    expect((await toolkit.listGuides()).map((g) => g.topic)).toEqual(['hermes']);
+    expect((await toolkit.listGuides()).map((g) => g.topic)).toEqual(['hermes', 'hermes-desktop']);
   });
 });
 
