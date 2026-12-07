@@ -137,6 +137,37 @@ export class Docker {
     });
   }
 
+  /**
+   * Follow the start events of containers until the stream ends (for example,
+   * Docker stops) or the signal aborts. `onStart` gets the container ID and
+   * its attributes (the name and the labels).
+   */
+  async containerStarts(
+    onStart: (id: string, attributes: Record<string, string>) => void,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    const args = [
+      'events',
+      '--filter',
+      'type=container',
+      '--filter',
+      'event=start',
+      '--format',
+      '{{json .}}',
+    ];
+    await this.raw(args, {
+      ...(signal ? { signal } : {}),
+      onStdoutLine: (line) => {
+        try {
+          const event = JSON.parse(line) as { Actor?: { ID?: string; Attributes?: Record<string, string> } };
+          if (event.Actor?.ID) onStart(event.Actor.ID, event.Actor.Attributes ?? {});
+        } catch {
+          // Not an event line.
+        }
+      },
+    });
+  }
+
   async ping(): Promise<void> {
     await this.ok(['version', '--format', '{{.Server.Version}}']);
   }

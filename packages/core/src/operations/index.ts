@@ -28,6 +28,7 @@ import { setInternet } from './set-internet.js';
 import { startAgent } from './start-agent.js';
 import { stopAgent } from './stop-agent.js';
 import { updateAgent } from './update-agent.js';
+import { watchAgents } from './watch-agents.js';
 
 /** The registry of all library functions. To add one: write its file, then add it here. */
 export const operations = {
@@ -37,6 +38,7 @@ export const operations = {
   getAgent,
   getAgentStatus,
   updateAgent,
+  watchAgents,
   deleteAgent,
   runAgent,
   startAgent,

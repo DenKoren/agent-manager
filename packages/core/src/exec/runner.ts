@@ -17,6 +17,10 @@ export interface RunOptions {
    * goes through this function before the command gets it (in the same order).
    */
   transformInput?: (line: string) => Promise<string>;
+  /** Give each line of the standard output to this function (the result has no output). */
+  onStdoutLine?: (line: string) => void;
+  /** Stop the command (SIGTERM) when this signal aborts. */
+  signal?: AbortSignal;
 }
 
 export interface RunResult {
@@ -42,17 +46,24 @@ export class ProcessRunner implements CommandRunner {
             : ['pipe', 'pipe', 'pipe'],
         timeout: options.timeoutMs,
         ...(options.cwd ? { cwd: options.cwd } : {}),
+        ...(options.signal ? { signal: options.signal } : {}),
         ...(options.env ? { env: { ...process.env, ...options.env } } : {}),
       });
       let stdout = '';
       let stderr = '';
-      child.stdout?.on('data', (chunk: Buffer) => {
-        stdout += chunk.toString();
-      });
+      const onLine = options.onStdoutLine;
+      if (onLine && child.stdout) {
+        createInterface({ input: child.stdout, crlfDelay: Number.POSITIVE_INFINITY }).on('line', onLine);
+      } else {
+        child.stdout?.on('data', (chunk: Buffer) => {
+          stdout += chunk.toString();
+        });
+      }
       child.stderr?.on('data', (chunk: Buffer) => {
         stderr += chunk.toString();
       });
       child.on('error', (error: NodeJS.ErrnoException) => {
+        if (error.name === 'AbortError') return; // "close" follows.
         resolve({ code: error.code === 'ENOENT' ? 127 : 1, stdout, stderr: `${command}: ${error.message}` });
       });
       child.on('close', (code, signal) => {

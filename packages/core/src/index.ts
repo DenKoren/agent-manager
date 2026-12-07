@@ -45,4 +45,5 @@ export type { NetworkSummary } from './operations/list-networks.js';
 export type { RunAgentInput, RunAgentResult } from './operations/run-agent.js';
 export type { AgentSummary } from './operations/shared.js';
 export type { StartAgentInput, StartAgentResult } from './operations/start-agent.js';
+export { matchesAgent, restoreAll, type WatchOptions } from './operations/watch-agents.js';
 export * from './validate.js';

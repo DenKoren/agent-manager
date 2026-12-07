@@ -12,6 +12,7 @@ import {
   forwarderSpecs,
   loadConfig,
   loadRecord,
+  matchesAgent,
   newRecord,
   proxyWanted,
   StateStore,
@@ -582,6 +583,48 @@ describe('hermes-desktop', () => {
     await expect(toolkit.prepareAgent({ name: 'c2', configure: true })).rejects.toMatchObject({
       code: 'INVALID_ARGUMENT',
     });
+  });
+});
+
+describe('watch', () => {
+  const box = (name: string): ContainerInfo => ({
+    id: `${name}-id`,
+    name,
+    running: true,
+    status: 'running',
+    pid: 9,
+    labels: { 'hermes-agent': '1', 'hermes-profile': 'default' },
+    mounts: [
+      { source: '/srv/agent-manager/w', destination: '/mnt/dyn', propagation: 'rslave', readWrite: true },
+    ],
+    networks: [],
+  });
+
+  it('matches containers by name or by labels', () => {
+    const own = newRecord('a');
+    expect(matchesAgent(own, { name: 'a' })).toBe(true);
+    expect(matchesAgent(own, { name: 'b' })).toBe(false);
+    const ext = { ...newRecord('w'), type: 'hermes-desktop', options: { profile: 'default' } };
+    expect(matchesAgent(ext, { name: 'hermes-1', 'hermes-agent': '1', 'hermes-profile': 'default' })).toBe(
+      true,
+    );
+    expect(matchesAgent(ext, { name: 'hermes-2', 'hermes-agent': '1', 'hermes-profile': 'work' })).toBe(
+      false,
+    );
+  });
+
+  it('restores all agents, then removes the stale containers of another program (with --remove-stale)', async () => {
+    await toolkit.createAgent({ type: 'hermes-desktop', name: 'w' });
+    fake.setLabeled([box('hermes-old')]);
+    fake.ctx.zone.workloadSees.mockResolvedValue(false);
+    const lines: string[] = [];
+    const { restoreAll } = await import('../../src/index.js');
+    await restoreAll(fake.ctx as unknown as Context, { log: (l) => lines.push(l) });
+    expect(fake.ctx.docker.remove).not.toHaveBeenCalled();
+    expect(lines.join('\n')).toContain('hermes-old started before the drop zone');
+    await restoreAll(fake.ctx as unknown as Context, { removeStale: true, log: (l) => lines.push(l) });
+    expect(fake.ctx.docker.remove).toHaveBeenCalledWith('hermes-old');
+    expect(lines.at(-1)).toBe('w: ready (0 mounts)');
   });
 });
 

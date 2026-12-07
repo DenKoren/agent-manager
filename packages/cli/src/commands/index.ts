@@ -25,6 +25,7 @@ import shell from './shell.js';
 import start from './start.js';
 import status from './status.js';
 import stop from './stop.js';
+import watch from './watch.js';
 
 /** Command groups (scopes). Each group can have short aliases. */
 export const groups: GroupSpec[] = [
@@ -43,6 +44,7 @@ export const commands: CommandSpec[] = [
   run,
   shell,
   acp,
+  watch,
   // Scoped commands.
   agentsList,
   agentsShow,
