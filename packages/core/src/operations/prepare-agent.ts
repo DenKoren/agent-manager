@@ -9,6 +9,7 @@ import { workloadContainers } from '../agent/containers.js';
 import { type AgentRecord, forwarderSpecs, proxyWanted } from '../agent/record.js';
 import { type AgentSpec, applySpec, newAgentRecord } from '../agent/spec.js';
 import { staleIssues } from '../agent/workload.js';
+import type { ContainerInfo } from '../backend/docker.js';
 import { sameSpec } from '../components/forwarders.js';
 import type { Context } from '../context.js';
 import { defineOperation } from '../operation.js';
@@ -36,10 +37,12 @@ export async function restoreAgent(
   const agent = record.name;
   const issues: RestoreIssue[] = [];
 
+  const managed = record.network === 'managed';
   issues.push(...(await ensureZone(ctx, agent)));
-  const subnet = await ensureNetworking(ctx, agent);
+  const subnet = managed ? await ensureNetworking(ctx, agent) : '';
   if (save) await ctx.state.put(record);
-  const groupNetwork = record.group ? (await ctx.network.ensureGroup(record.group)).name : undefined;
+  const groupNetwork =
+    managed && record.group ? (await ctx.network.ensureGroup(record.group)).name : undefined;
 
   // Directories: attach the missing ones, fix changed ones, detach unknown ones.
   const active = await ctx.zone.list(agent);
@@ -66,59 +69,74 @@ export async function restoreAgent(
     if (!record.mounts.some((m) => m.name === current.name)) await ctx.zone.unbind(agent, current.name, true);
   }
 
-  // Port forwarders: make missing, changed or stopped ones again, remove unknown ones.
-  const forwarders = await ctx.forwarders.list(agent);
-  const wanted = forwarderSpecs(record);
-  for (const spec of wanted) {
-    const current = forwarders.find((f) => f.alias === spec.alias);
-    if (current?.running && sameSpec(current, spec)) continue;
-    try {
-      await ctx.forwarders.apply(agent, spec, subnet);
-    } catch (error) {
-      issues.push({ kind: 'port', item: spec.alias, message: message(error) });
+  if (managed) {
+    // Port forwarders: make missing, changed or stopped ones again, remove unknown ones.
+    const forwarders = await ctx.forwarders.list(agent);
+    const wanted = forwarderSpecs(record);
+    for (const spec of wanted) {
+      const current = forwarders.find((f) => f.alias === spec.alias);
+      if (current?.running && sameSpec(current, spec)) continue;
+      try {
+        await ctx.forwarders.apply(agent, spec, subnet);
+      } catch (error) {
+        issues.push({ kind: 'port', item: spec.alias, message: message(error) });
+      }
     }
-  }
-  for (const current of forwarders) {
-    if (!wanted.some((s) => s.alias === current.alias)) await ctx.forwarders.remove(agent, current.alias);
-  }
+    for (const current of forwarders) {
+      if (!wanted.some((s) => s.alias === current.alias)) await ctx.forwarders.remove(agent, current.alias);
+    }
 
-  // Web allowlist and the CONNECT ports of the proxy.
-  try {
-    const proxy = proxyWanted(record);
-    await ctx.proxy.apply(agent, proxy.patterns, proxy.ports, proxy.internet);
-  } catch (error) {
-    issues.push({ kind: 'web', item: agent, message: message(error) });
+    // Web allowlist and the CONNECT ports of the proxy.
+    try {
+      const proxy = proxyWanted(record);
+      await ctx.proxy.apply(agent, proxy.patterns, proxy.ports, proxy.internet);
+    } catch (error) {
+      issues.push({ kind: 'web', item: agent, message: message(error) });
+    }
   }
 
   // The workload containers: full networks, the group network, and a check that they see the zone.
   const containers = await workloadContainers(ctx, record);
-  const groups = await ctx.network.groupNetworks();
+  const groups = managed ? await ctx.network.groupNetworks() : [];
   for (const container of containers) {
-    // Docker keeps the networks of an existing container; connect the missing ones.
-    for (const network of record.networks) {
-      if (container.networks.includes(network)) continue;
-      try {
-        await ctx.docker.connect(network, container.name);
-      } catch (error) {
-        issues.push({ kind: 'network', item: network, message: message(error) });
-      }
-    }
-    // Connect the workload to its group, and disconnect it from other groups.
-    for (const network of container.networks) {
-      if (groups.includes(network) && network !== groupNetwork)
-        await ctx.docker.disconnect(network, container.name);
-    }
-    if (groupNetwork && !container.networks.includes(groupNetwork)) {
-      try {
-        await ctx.docker.connect(groupNetwork, container.name);
-      } catch (error) {
-        issues.push({ kind: 'network', item: groupNetwork, message: message(error) });
-      }
-    }
+    if (managed) issues.push(...(await connectNetworks(ctx, record, container, groups, groupNetwork)));
     issues.push(...(await staleIssues(ctx, record, container)));
   }
 
   return { agent: agentInfo(record, containers), created, issues };
+}
+
+/** Connect a workload container to the saved networks and to its group network (only). */
+async function connectNetworks(
+  ctx: Context,
+  record: AgentRecord,
+  container: ContainerInfo,
+  groups: string[],
+  groupNetwork: string | undefined,
+): Promise<RestoreIssue[]> {
+  const issues: RestoreIssue[] = [];
+  // Docker keeps the networks of an existing container; connect the missing ones.
+  for (const network of record.networks) {
+    if (container.networks.includes(network)) continue;
+    try {
+      await ctx.docker.connect(network, container.name);
+    } catch (error) {
+      issues.push({ kind: 'network', item: network, message: message(error) });
+    }
+  }
+  // Connect the workload to its group, and disconnect it from other groups.
+  for (const network of container.networks) {
+    if (groups.includes(network) && network !== groupNetwork)
+      await ctx.docker.disconnect(network, container.name);
+  }
+  if (groupNetwork && !container.networks.includes(groupNetwork)) {
+    try {
+      await ctx.docker.connect(groupNetwork, container.name);
+    } catch (error) {
+      issues.push({ kind: 'network', item: groupNetwork, message: message(error) });
+    }
+  }
+  return issues;
 }
 
 /**

@@ -2,14 +2,14 @@ import { SandboxError, SandboxErrorCode } from '@agent-manager/contract';
 import { agentType } from '../agent-types/index.js';
 import { assertAgentName, assertName } from '../validate.js';
 import { parseSelector } from './containers.js';
-import { type AgentRecord, COMMAND_KEYS, newRecord } from './record.js';
+import { type AgentRecord, COMMAND_KEYS, NETWORK_MODES, newRecord } from './record.js';
 
 /**
  * What a user gives to make or change an agent: the name and the fields to
  * set. A field that is not given stays as it is.
  */
 export type AgentSpec = Pick<AgentRecord, 'name'> &
-  Partial<Pick<AgentRecord, 'type' | 'group' | 'container' | 'options' | 'commands'>>;
+  Partial<Pick<AgentRecord, 'type' | 'group' | 'container' | 'network' | 'options' | 'commands'>>;
 
 /** A new record: the defaults of the type, then the spec. */
 export async function newAgentRecord(spec: AgentSpec): Promise<AgentRecord> {
@@ -39,6 +39,16 @@ export async function applySpec(record: AgentRecord, spec: AgentSpec, isNew = fa
   }
   if (spec.group !== undefined && spec.group !== record.group) {
     record.group = spec.group === '' ? '' : assertName('group name', spec.group);
+    changed = true;
+  }
+  if (spec.network !== undefined && spec.network !== record.network) {
+    if (!NETWORK_MODES.includes(spec.network)) {
+      throw new SandboxError(
+        SandboxErrorCode.InvalidArgument,
+        `incorrect network mode '${spec.network}'. Use one of: ${NETWORK_MODES.join(', ')}`,
+      );
+    }
+    record.network = spec.network;
     changed = true;
   }
   if (spec.container !== undefined && spec.container !== record.container) {

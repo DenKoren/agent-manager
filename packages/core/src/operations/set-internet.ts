@@ -1,7 +1,7 @@
 import type { NetworkAccess } from '@agent-manager/contract';
 import { defineOperation } from '../operation.js';
 import { getNetworkAccess } from './get-network-access.js';
-import { ensureNetworking, requireRecord, syncProxy } from './shared.js';
+import { ensureNetworking, requireManagedNetwork, requireRecord, syncProxy } from './shared.js';
 
 /**
  * Turn internet mode on or off. In internet mode, the web proxy permits all
@@ -13,6 +13,7 @@ export const setInternet = defineOperation<{ agent: string; enabled: boolean }, 
   summary: 'Give an agent web access to the whole internet (not the host or private networks), or remove it',
   async run(ctx, input) {
     const record = await requireRecord(ctx, input.agent);
+    requireManagedNetwork(record);
     record.internet = input.enabled;
     await ensureNetworking(ctx, record.name);
     await syncProxy(ctx, record);

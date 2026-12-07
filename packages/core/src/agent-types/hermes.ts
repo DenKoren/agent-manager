@@ -127,7 +127,7 @@ export const hermesType = defineAgentType({
     const data = record.options.data ?? hermesDataDir(record.name);
     const file = overrideFile(ctx, record.name);
     await mkdir(join(file, '..'), { recursive: true });
-    await writeFile(file, hermesOverride(workloadSetup(ctx, record.name, record.group), data));
+    await writeFile(file, hermesOverride(workloadSetup(ctx, record), data));
     await mkdir(data, { recursive: true });
   },
   async cleanup(ctx, record) {

@@ -22,7 +22,7 @@ export interface AgentTypeDefinition {
   /** Options of the type, by key (for example, "path"). They are saved in the record. */
   options?: Record<string, TypeOption>;
   /** Fields of a new agent of this type (for example, internet mode). */
-  defaults?: Partial<Pick<AgentRecord, 'internet' | 'web'>>;
+  defaults?: Partial<Pick<AgentRecord, 'internet' | 'web' | 'network' | 'container'>>;
   /**
    * Check the options and complete them (resolve paths, add defaults).
    * `options` are the saved options with the new options on top.

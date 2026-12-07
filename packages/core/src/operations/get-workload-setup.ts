@@ -7,6 +7,6 @@ export const getWorkloadSetup = defineOperation<{ name: string }, WorkloadSetup>
   summary: 'Show what a workload container needs: name, network, drop zone and proxy variables',
   async run(ctx, { name }) {
     const record = await requireRecord(ctx, name);
-    return workloadSetup(ctx, name, record.group);
+    return workloadSetup(ctx, record);
   },
 });

@@ -21,6 +21,17 @@ export async function requireRecord(ctx: Context, name: string): Promise<AgentRe
 }
 
 /** The state of a workload: running if one of its containers runs. */
+/** Network operations need a network that this tool controls. */
+export function requireManagedNetwork(record: AgentRecord): void {
+  if (record.network === 'external') {
+    throw new SandboxError(
+      SandboxErrorCode.InvalidArgument,
+      `the network of agent '${record.name}' is external: another program controls it (for example, Hermes). ` +
+        `Change its network there, or use "agent-manager agents set ${record.name} --network managed".`,
+    );
+  }
+}
+
 export function workloadState(containers: readonly ContainerInfo[]): WorkloadState {
   if (containers.length === 0) return 'missing';
   return containers.some((c) => c.running) ? 'running' : 'stopped';

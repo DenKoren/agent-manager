@@ -10,7 +10,13 @@ import {
   isHostComputer,
   isIPv4,
 } from '../validate.js';
-import { ensureNetworking, requireRecord, syncForwarder, syncProxy } from './shared.js';
+import {
+  ensureNetworking,
+  requireManagedNetwork,
+  requireRecord,
+  syncForwarder,
+  syncProxy,
+} from './shared.js';
 
 export interface AllowPortInput {
   agent: string;
@@ -68,6 +74,7 @@ export const allowPort = defineOperation<AllowPortInput, PortGrant>({
   summary: 'Give an agent access to one TCP port (the workload uses ALIAS:PORT)',
   async run(ctx, input) {
     const record = await requireRecord(ctx, input.agent);
+    requireManagedNetwork(record);
     const target = { host: assertHost(input.target.host), port: assertPort(input.target.port) };
     const alias = assertAlias(input.alias ?? defaultAlias(target.host));
     const port = assertPort(input.port ?? target.port);

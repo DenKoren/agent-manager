@@ -1,4 +1,5 @@
 import type { Context } from '../context.js';
+import type { AgentRecord } from './record.js';
 
 /** What a workload container needs to be in the sandbox of an agent. */
 export interface WorkloadSetup {
@@ -16,24 +17,37 @@ export interface WorkloadSetup {
   proxyContainer: string;
   /** Proxy variables for the workload. */
   env: Record<string, string>;
+  /** The value of "--mount" that binds the drop zone (for "docker run" of another program). */
+  mountArg: string;
   /** The "docker run" arguments for all of the above. */
   dockerRunArgs: string[];
 }
 
-export function workloadSetup(ctx: Context, name: string, group?: string): WorkloadSetup {
+/**
+ * What a workload container needs. With an external network, only the name
+ * and the drop zone: the other program controls the network.
+ */
+export function workloadSetup(
+  ctx: Context,
+  { name, group, network: mode }: Pick<AgentRecord, 'name' | 'group' | 'network'>,
+): WorkloadSetup {
+  const managed = mode !== 'external';
   const proxy = ctx.proxy.url();
   const noProxy = 'localhost,127.0.0.1';
-  const env = {
-    HTTP_PROXY: proxy,
-    HTTPS_PROXY: proxy,
-    http_proxy: proxy,
-    https_proxy: proxy,
-    NO_PROXY: noProxy,
-    no_proxy: noProxy,
-  };
+  const env: Record<string, string> = managed
+    ? {
+        HTTP_PROXY: proxy,
+        HTTPS_PROXY: proxy,
+        http_proxy: proxy,
+        https_proxy: proxy,
+        NO_PROXY: noProxy,
+        no_proxy: noProxy,
+      }
+    : {};
   const dropZone = ctx.zone.zonePath(name);
-  const network = ctx.network.name(name);
-  const groupNetwork = group ? ctx.network.groupName(group) : undefined;
+  const network = managed ? ctx.network.name(name) : '';
+  const groupNetwork = managed && group ? ctx.network.groupName(group) : undefined;
+  const mountArg = `type=bind,source=${dropZone},target=${ctx.config.mountTarget},bind-propagation=rslave`;
   return {
     agent: name,
     containerName: name,
@@ -42,14 +56,14 @@ export function workloadSetup(ctx: Context, name: string, group?: string): Workl
     dropZone,
     mountTarget: ctx.config.mountTarget,
     env,
-    proxyContainer: ctx.proxy.name(name),
+    proxyContainer: managed ? ctx.proxy.name(name) : '',
+    mountArg,
     dockerRunArgs: [
       '--name',
       name,
       '--mount',
-      `type=bind,src=${dropZone},dst=${ctx.config.mountTarget},bind-propagation=rslave`,
-      '--network',
-      network,
+      mountArg,
+      ...(managed ? ['--network', network] : []),
       ...(groupNetwork ? ['--network', groupNetwork] : []),
       ...Object.entries(env).flatMap(([k, v]) => ['-e', `${k}=${v}`]),
     ],

@@ -56,6 +56,13 @@ export interface AgentRecord {
   ports: PortGrant[];
   web: string[];
   networks: string[];
+  /**
+   * Who controls the network of the workload: "managed" (this tool: an
+   * internal network, a web proxy, port forwarders) or "external" (another
+   * program, for example Hermes with its own egress proxy; only the mounts
+   * are managed).
+   */
+  network: 'managed' | 'external';
   /** Internet mode of the web proxy. */
   internet: boolean;
   /** Options of the agent type (for example, the hermes-agent directory). */
@@ -73,6 +80,7 @@ const DEFAULTS: Omit<AgentRecord, 'name' | 'createdAt'> = {
   ports: [],
   web: [],
   networks: [],
+  network: 'managed',
   internet: false,
   options: {},
   commands: {},
@@ -82,6 +90,8 @@ const DEFAULTS: Omit<AgentRecord, 'name' | 'createdAt'> = {
 export function loadRecord(saved: Partial<AgentRecord> & { name: string }): AgentRecord {
   return { ...structuredClone(DEFAULTS), createdAt: '', ...saved, version: 1 };
 }
+
+export const NETWORK_MODES = ['managed', 'external'] as const;
 
 export function newRecord(name: string, now = new Date()): AgentRecord {
   return loadRecord({ name, createdAt: now.toISOString() });

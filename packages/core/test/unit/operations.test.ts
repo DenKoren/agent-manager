@@ -329,7 +329,7 @@ describe('workload setup', () => {
     });
     expect(setup.env.HTTPS_PROXY).toBe('http://agm-proxy:8888');
     expect(setup.dockerRunArgs).toContain(
-      'type=bind,src=/srv/agent-manager/a,dst=/mnt/dyn,bind-propagation=rslave',
+      'type=bind,source=/srv/agent-manager/a,target=/mnt/dyn,bind-propagation=rslave',
     );
     await expect(toolkit.getWorkloadSetup({ name: 'nope' })).rejects.toMatchObject({
       code: 'AGENT_NOT_FOUND',
@@ -521,6 +521,30 @@ describe('containers found by labels', () => {
     await expect(toolkit.deleteAgent({ name: 'd' })).rejects.toMatchObject({ code: 'AGENT_IN_USE' });
     await toolkit.deleteAgent({ name: 'd', force: true });
     expect(fake.ctx.docker.remove).not.toHaveBeenCalled();
+  });
+});
+
+describe('external network', () => {
+  it('manages only the mounts: no network, no proxy, and network commands refuse', async () => {
+    await toolkit.createAgent({ name: 'x', network: 'external' });
+    expect(fake.ctx.network.ensure).not.toHaveBeenCalled();
+    expect(fake.ctx.proxy.apply).not.toHaveBeenCalled();
+    await expect(toolkit.allowWeb({ agent: 'x', patterns: ['a.com'] })).rejects.toMatchObject({
+      code: 'INVALID_ARGUMENT',
+    });
+    await expect(toolkit.setInternet({ agent: 'x', enabled: true })).rejects.toMatchObject({
+      code: 'INVALID_ARGUMENT',
+    });
+    expect((await toolkit.getNetworkAccess({ agent: 'x' })).external).toBe(true);
+    const setup = await toolkit.getWorkloadSetup({ name: 'x' });
+    expect(setup.env).toEqual({});
+    expect(setup.dockerRunArgs).not.toContain('--network');
+    expect(setup.mountArg).toBe(
+      'type=bind,source=/srv/agent-manager/x,target=/mnt/dyn,bind-propagation=rslave',
+    );
+    await expect(toolkit.createAgent({ name: 'y', network: 'nope' as 'managed' })).rejects.toMatchObject({
+      code: 'INVALID_ARGUMENT',
+    });
   });
 });
 

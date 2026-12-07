@@ -34,7 +34,7 @@ export const getAgentStatus = defineOperation<{ name: string }, AgentStatus>({
       agent: agentInfo(record, containers),
       mounts,
       network,
-      setup: workloadSetup(ctx, name, record.group),
+      setup: workloadSetup(ctx, record),
       commands: agentCommands(ctx, record),
       ownCommands: Object.keys(record.commands),
     };

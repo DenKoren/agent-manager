@@ -35,6 +35,13 @@ const fieldOptions = {
       'how to find the workload containers: a name, or "label=KEY=VALUE,..." for containers that another ' +
       'program makes (saved; default: the agent name)',
   },
+  network: {
+    flags: '--network <mode>',
+    description:
+      'who controls the network: "managed" (this tool) or "external" (another program, for example Hermes; ' +
+      'only the mounts are managed) (saved; default: managed)',
+    complete: ['managed', 'external'],
+  },
 } satisfies Record<string, OptionSpec>;
 
 /** The options of all types. An option key that more than one type has is one option. */
@@ -90,7 +97,8 @@ export function specFromOptions(name: string, opts: OptionValues, type?: string)
   return {
     name,
     ...(type ? { type } : {}),
-    ...fields,
+    // The library checks the values (for example, the network mode).
+    ...(fields as Partial<Pick<AgentSpec, keyof typeof fieldOptions>>),
     ...(Object.keys(options).length > 0 ? { options } : {}),
     ...(Object.keys(commands).length > 0 ? { commands } : {}),
   };

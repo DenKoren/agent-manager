@@ -30,7 +30,7 @@ export function agentCommands(ctx: Context, record: AgentRecord): AgentCommands 
  * workload container needs to be in the sandbox.
  */
 export function commandEnv(ctx: Context, record: AgentRecord): Record<string, string> {
-  const s = workloadSetup(ctx, record.name, record.group);
+  const s = workloadSetup(ctx, record);
   return {
     AGM_AGENT: s.agent,
     AGM_CONTAINER: s.containerName,

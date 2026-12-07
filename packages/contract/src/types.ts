@@ -50,6 +50,8 @@ export interface NetworkAccess {
   internet: boolean;
   /** Full networks that the workload is connected to (other than its sandbox network). */
   networks: string[];
+  /** True if another program controls the network of the workload; the other fields are empty. */
+  external?: boolean;
 }
 
 export interface AgentInfo {

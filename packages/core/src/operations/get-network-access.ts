@@ -7,6 +7,9 @@ export const getNetworkAccess = defineOperation<{ agent: string }, NetworkAccess
   summary: 'Show the network access of an agent',
   async run(ctx, { agent }) {
     const record = await requireRecord(ctx, agent);
+    if (record.network === 'external') {
+      return { agent, ports: [], web: [], webActive: false, internet: false, networks: [], external: true };
+    }
     const forwarders = await ctx.forwarders.list(agent);
     const proxy = await ctx.docker.container(ctx.proxy.name(agent));
     return {

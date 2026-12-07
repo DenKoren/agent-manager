@@ -128,10 +128,17 @@ export function formatSetup(output: Output, s: WorkloadSetup): string {
   const label = (text: string) => paint(output, 'bold', text.padEnd(16));
   return [
     `  ${label('container name:')}${s.containerName}`,
-    `  ${label('network:')}${s.network} (internal: no internet, no host)`,
+    s.network
+      ? `  ${label('network:')}${s.network} (internal: no internet, no host)`
+      : `  ${label('network:')}external (another program controls it)`,
     ...(s.groupNetwork ? [`  ${label('group network:')}${s.groupNetwork} (the workloads of the group)`] : []),
     `  ${label('drop zone:')}${s.dropZone} -> ${s.mountTarget} (bind, propagation rslave)`,
-    `  ${label('web proxy:')}${s.env.HTTPS_PROXY} (container ${s.proxyContainer}; set the proxy variables)`,
+    `  ${label('mount flag:')}--mount=${s.mountArg}`,
+    ...(s.network
+      ? [
+          `  ${label('web proxy:')}${s.env.HTTPS_PROXY} (container ${s.proxyContainer}; set the proxy variables)`,
+        ]
+      : []),
   ].join('\n');
 }
 
@@ -158,14 +165,18 @@ export function formatCompose(s: WorkloadSetup, image?: string): string {
     '        bind:',
     '          propagation: rslave',
     '          create_host_path: false',
-    `    networks: ${s.groupNetwork ? '[sandbox, group]' : '[sandbox]'}           # the only networks of the service`,
-    '    environment:',
-    ...Object.entries(s.env).map(([k, v]) => `      ${k}: ${v}`),
-    'networks:',
-    '  sandbox:',
-    `    name: ${s.network}`,
-    '    external: true',
-    ...(s.groupNetwork ? ['  group:', `    name: ${s.groupNetwork}`, '    external: true'] : []),
+    ...(s.network
+      ? [
+          `    networks: ${s.groupNetwork ? '[sandbox, group]' : '[sandbox]'}           # the only networks of the service`,
+          '    environment:',
+          ...Object.entries(s.env).map(([k, v]) => `      ${k}: ${v}`),
+          'networks:',
+          '  sandbox:',
+          `    name: ${s.network}`,
+          '    external: true',
+          ...(s.groupNetwork ? ['  group:', `    name: ${s.groupNetwork}`, '    external: true'] : []),
+        ]
+      : []),
   ].join('\n');
 }
 
@@ -202,6 +213,9 @@ export function formatMounts(output: Output, mounts: MountInfo[], mountTarget: s
 }
 
 export function formatAccess(output: Output, access: NetworkAccess, proxyUrl: string): string {
+  if (access.external) {
+    return `${paint(output, 'bold', 'Network')}\n  ${paint(output, 'yellow', 'external')}: another program controls the network of the workload (for example, Hermes)`;
+  }
   const parts: string[] = [];
   parts.push(
     paint(output, 'bold', 'Port grants') + paint(output, 'gray', ' (the workload connects to ALIAS:PORT)'),

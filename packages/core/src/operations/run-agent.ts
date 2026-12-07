@@ -25,7 +25,7 @@ export const runAgent = defineOperation<RunAgentInput, RunAgentResult>({
   summary: 'Prepare an agent, then start a new Docker workload for it',
   async run(ctx, input) {
     const { record, prepare } = await upsertAgent(ctx, { name: input.name });
-    const args = ['run', ...workloadSetup(ctx, input.name, record.group).dockerRunArgs, ...input.dockerArgs];
+    const args = ['run', ...workloadSetup(ctx, record).dockerRunArgs, ...input.dockerArgs];
     const result = await ctx.docker.raw(args, { inheritStdio: input.interactive ?? false });
     // A detached workload runs now: make the links of the "same path" mounts.
     if (result.code === 0 && (await ctx.docker.container(input.name))?.running) {

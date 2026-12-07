@@ -1,4 +1,5 @@
 import { SandboxError, SandboxErrorCode } from '@agent-manager/contract';
+import { newRecord } from '../agent/record.js';
 import { workloadSetup } from '../agent/setup.js';
 import type { Guide } from '../guides/guide.js';
 import { guides, guideTopics } from '../guides/index.js';
@@ -34,7 +35,6 @@ export const getGuide = defineOperation<{ topic: string; agent?: string }, Guide
       );
     }
     const agent = assertAgentName(input.agent ?? guide.defaultAgent);
-    const group = (await ctx.state.get(agent))?.group;
-    return guide.render(workloadSetup(ctx, agent, group));
+    return guide.render(workloadSetup(ctx, (await ctx.state.get(agent)) ?? newRecord(agent)));
   },
 });
