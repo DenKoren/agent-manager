@@ -1,29 +1,25 @@
 import { type MountSpec, SandboxError, SandboxErrorCode } from '@agent-manager/contract';
 import type { Docker } from '../backend/docker.js';
 import { LINK, UNLINK, WorkloadExit } from '../backend/scripts.js';
-import type { SandboxConfig } from '../config.js';
 
 /**
  * Symbolic links in the workload for "same path" mounts: the mount is at
- * <drop zone>/<name>, and a link at the host path points to it. The links are
- * in the container, so they need a running workload, and they are made again
- * after each start (a new container has no links). The methods take the
- * name or ID of one workload container.
+ * <mount target>/<name>, and a link at the host path points to it. The links
+ * are in the container, so they need a running workload, and they are made
+ * again after each start (a new container has no links). The methods take the
+ * name or ID of one workload container and the mount target of its agent.
  */
 export class WorkloadLinks {
-  constructor(
-    private readonly docker: Docker,
-    private readonly config: SandboxConfig,
-  ) {}
+  constructor(private readonly docker: Docker) {}
 
-  target(mount: MountSpec): string {
-    return `${this.config.mountTarget}/${mount.name}`;
+  target(mount: MountSpec, mountTarget: string): string {
+    return `${mountTarget}/${mount.name}`;
   }
 
-  async link(container: string, mount: MountSpec): Promise<void> {
+  async link(container: string, mount: MountSpec, mountTarget: string): Promise<void> {
     const r = await this.docker.exec(
       container,
-      ['sh', '-c', LINK, 'sh', this.target(mount), mount.hostPath],
+      ['sh', '-c', LINK, 'sh', this.target(mount, mountTarget), mount.hostPath],
       {
         user: '0',
       },
@@ -42,9 +38,11 @@ export class WorkloadLinks {
     }
   }
 
-  async unlink(container: string, mount: MountSpec): Promise<void> {
-    await this.docker.exec(container, ['sh', '-c', UNLINK, 'sh', mount.hostPath, this.target(mount)], {
-      user: '0',
-    });
+  async unlink(container: string, mount: MountSpec, mountTarget: string): Promise<void> {
+    await this.docker.exec(
+      container,
+      ['sh', '-c', UNLINK, 'sh', mount.hostPath, this.target(mount, mountTarget)],
+      { user: '0' },
+    );
   }
 }

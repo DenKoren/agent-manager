@@ -115,6 +115,76 @@ export function directoryProperties(s: OracleSuite): void {
       expect(dir.endsWith(`/${mount.name}`)).toBe(true);
     });
 
+    /**
+     * The in-container mount root is a saved setting: mount `<name>` is at
+     * `<root>/<name>`. A new root applies to a new workload, a workload that
+     * exists keeps the path it started with, and an empty root restores the
+     * default of the agent.
+     */
+    it('the in-container mount root can be set, applies to a new workload and can be reset', async () => {
+      const h = s.harness();
+      const agent = await s.agent('dir-root');
+      const dir = await h.makeHostDir({ 'f.txt': 'root-data' });
+      await h.manager.addMount({ agent, hostPath: dir, name: 'data' });
+
+      const first = await h.startWorkload(agent);
+      const defaultRoot = first.mountRoot;
+      expect(await first.readFile(`${defaultRoot}/data/f.txt`)).toBe('root-data');
+
+      const changed = await h.manager.setMountTarget({ agent, root: '/data/dyn' });
+      expect(changed).toMatchObject({
+        agent,
+        root: '/data/dyn',
+        effective: '/data/dyn',
+        restart: true,
+      });
+      // The workload that runs keeps the path it started with.
+      expect(await first.readFile(`${defaultRoot}/data/f.txt`)).toBe('root-data');
+      expect(await first.readFile('/data/dyn/data/f.txt')).toBeNull();
+
+      // A new workload uses the new root.
+      await h.removeWorkload(agent);
+      const second = await h.startWorkload(agent);
+      expect(second.mountRoot).toBe('/data/dyn');
+      expect(await second.readFile('/data/dyn/data/f.txt')).toBe('root-data');
+      expect(await second.writeFile('/data/dyn/data/new.txt', 'new')).toBe(true);
+      expect(await h.readHostFile(`${dir}/new.txt`)).toBe('new');
+
+      // An empty root restores the default.
+      const reset = await h.manager.setMountTarget({ agent, root: '' });
+      expect(reset).toMatchObject({ agent, root: '', effective: defaultRoot, restart: true });
+      await h.removeWorkload(agent);
+      const third = await h.startWorkload(agent);
+      expect(third.mountRoot).toBe(defaultRoot);
+      expect(await third.readFile(`${defaultRoot}/data/f.txt`)).toBe('root-data');
+
+      // The saved root is kept when a mount changes.
+      await h.manager.addMount({ agent, hostPath: dir, name: 'more' });
+      expect(await third.readFile(`${defaultRoot}/more/f.txt`)).toBe('root-data');
+    });
+
+    /** Incorrect mount roots are refused with a specific error. */
+    it('incorrect in-container mount roots are refused', async () => {
+      const h = s.harness();
+      const agent = await s.agent('dir-root-errors');
+      const dir = await h.makeHostDir({});
+      await h.manager.addMount({ agent, hostPath: dir, name: 'data' });
+      const before = await h.manager.setMountTarget({ agent, root: '/data/dyn' });
+      expect(before).toMatchObject({ root: '/data/dyn', effective: '/data/dyn' });
+
+      for (const root of ['relative/path', '/data/../dyn', '/', '/root', '/etc/ssl', '/proc']) {
+        await expectSandboxError(h.manager.setMountTarget({ agent, root }), SandboxErrorCode.InvalidArgument);
+      }
+      await expectSandboxError(
+        h.manager.setMountTarget({ agent: h.agentName('no-such-agent'), root: '/data/dyn' }),
+        SandboxErrorCode.AgentNotFound,
+      );
+      // A refused root does not change the saved one: a new workload still uses it.
+      await h.removeWorkload(agent);
+      const probe = await h.startWorkload(agent);
+      expect(probe.mountRoot).toBe('/data/dyn');
+    });
+
     /** Incorrect mount requests are refused, and they do not change the existing mounts. */
     it('incorrect mount requests are refused with a specific error', async () => {
       const h = s.harness();

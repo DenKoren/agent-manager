@@ -35,6 +35,8 @@ export const getGuide = defineOperation<{ topic: string; agent?: string }, Guide
       );
     }
     const agent = assertAgentName(input.agent ?? guide.defaultAgent);
-    return guide.render(workloadSetup(ctx, (await ctx.state.get(agent)) ?? newRecord(agent)));
+    const saved = await ctx.state.get(agent);
+    const record = saved ?? { ...newRecord(agent), type: guide.type ?? 'custom' };
+    return guide.render(workloadSetup(ctx, record));
   },
 });

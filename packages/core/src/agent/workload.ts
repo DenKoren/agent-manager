@@ -1,11 +1,11 @@
 import { type RestoreIssue, SandboxError, SandboxErrorCode } from '@agent-manager/contract';
 import { agentType } from '../agent-types/index.js';
-import type { ContainerInfo } from '../backend/docker.js';
+import type { ContainerInfo, ContainerMount } from '../backend/docker.js';
 import type { Context } from '../context.js';
 import { shellJoin } from '../exec/shell-quote.js';
 import { ownsContainer, runningContainers, workloadContainers } from './containers.js';
 import { type AgentCommands, type AgentRecord, COMMAND_KEYS } from './record.js';
-import { workloadSetup } from './setup.js';
+import { agentMountTarget, workloadSetup } from './setup.js';
 
 // The workload of an agent: the same steps for all agent types. A type gives
 // only its default commands and its prepare and cleanup steps.
@@ -66,7 +66,7 @@ export async function startWorkload(
       );
     }
     for (const container of containers) {
-      checkWorkloadMount(ctx, record.name, container);
+      checkWorkloadMount(ctx, record, container);
       if (!container.running) await ctx.docker.start(container.name);
     }
     return { exitCode: 0, output: '', issues: [] };
@@ -84,7 +84,7 @@ export async function startWorkload(
     }
     for (const container of containers) {
       try {
-        checkWorkloadMount(ctx, record.name, container);
+        checkWorkloadMount(ctx, record, container);
       } catch (error) {
         issues.push({ kind: 'environment', item: container.name, message: (error as Error).message });
       }
@@ -125,8 +125,23 @@ export async function removeWorkload(ctx: Context, record: AgentRecord): Promise
  * before the zone (for example, after a restart). Only a new start fixes it.
  */
 export async function isStale(ctx: Context, record: AgentRecord, container: ContainerInfo): Promise<boolean> {
-  const mountsZone = container.mounts.some((m) => m.destination === ctx.config.mountTarget);
-  return container.running && mountsZone && !(await ctx.zone.workloadSees(record.name, container.pid));
+  const mount = zoneMount(ctx, record.name, container);
+  return (
+    container.running &&
+    mount !== undefined &&
+    !(await ctx.zone.workloadSees(record.name, container.pid, mount.destination))
+  );
+}
+
+/** The mount of the drop zone in a container, at any path, or undefined if it has none. */
+export function zoneMount(ctx: Context, agent: string, container: ContainerInfo): ContainerMount | undefined {
+  const zone = ctx.zone.zonePath(agent);
+  return container.mounts.find((m) => m.source === zone);
+}
+
+/** The path where a container mounts the drop zone, or the mount root that the agent wants. */
+export function zoneDestination(ctx: Context, record: AgentRecord, container: ContainerInfo): string {
+  return zoneMount(ctx, record.name, container)?.destination ?? agentMountTarget(ctx, record);
 }
 
 export async function staleIssues(
@@ -147,21 +162,32 @@ export async function staleIssues(
 
 /**
  * Make sure that the workload mounts its drop zone correctly: the zone of
- * this agent, at the mount target, with rslave or rshared propagation.
+ * this agent, at the mount target of the agent, with rslave or rshared
+ * propagation.
  */
-export function checkWorkloadMount(ctx: Context, agent: string, container: ContainerInfo): void {
+export function checkWorkloadMount(ctx: Context, record: AgentRecord, container: ContainerInfo): void {
+  const agent = record.name;
+  const target = agentMountTarget(ctx, record);
   const zone = ctx.zone.zonePath(agent);
-  const mount = container.mounts.find((m) => m.destination === ctx.config.mountTarget);
+  const atTarget = container.mounts.find((m) => m.destination === target);
+  if (atTarget && atTarget.source !== zone) {
+    throw new SandboxError(
+      SandboxErrorCode.WorkloadMisconfigured,
+      `workload '${agent}' mounts '${atTarget.source}' at ${target}. It must mount '${zone}'.`,
+    );
+  }
+  const mount = atTarget ?? zoneMount(ctx, agent, container);
   if (!mount) {
     throw new SandboxError(
       SandboxErrorCode.WorkloadMisconfigured,
-      `workload '${agent}' has no mount at ${ctx.config.mountTarget}. Mount ${zone} there with propagation rslave.`,
+      `workload '${agent}' does not mount its drop zone (${zone}). Mount it at ${target} with propagation rslave.`,
     );
   }
-  if (mount.source !== zone) {
+  if (mount.destination !== target) {
     throw new SandboxError(
-      SandboxErrorCode.WorkloadMisconfigured,
-      `workload '${agent}' mounts '${mount.source}' at ${ctx.config.mountTarget}. It must mount '${zone}'.`,
+      SandboxErrorCode.WorkloadStale,
+      `workload '${agent}' mounts its drop zone at ${mount.destination}, not at ${target} (the in-container mount root). ` +
+        'A container keeps the mounts it was made with: remove it, so that a new one uses the new path.',
     );
   }
   if (!['rslave', 'rshared'].includes(mount.propagation)) {

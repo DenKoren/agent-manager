@@ -62,6 +62,62 @@ export function isIPv4(host: string): boolean {
   return /^[0-9.]+$/.test(host);
 }
 
+/**
+ * The directories of a workload container. A mount over one of them, or over a
+ * path inside one, hides the directory that the workload uses.
+ */
+export const RESERVED_MOUNT_TARGETS = [
+  '/root',
+  '/etc',
+  '/usr',
+  '/bin',
+  '/lib',
+  '/home',
+  '/tmp',
+  '/var',
+  '/proc',
+  '/sys',
+  '/dev',
+  '/run',
+  '/boot',
+];
+
+const ABS_PATH = /^(\/[A-Za-z0-9_.-]+)+$/;
+const DOT_PART = /(^|\/)\.\.?(\/|$)/;
+
+/**
+ * A path in the workload for the drop zone (an "in-container mount root").
+ * The result has no trailing slash. The directories of the workload are
+ * refused, and also `/workspace`: the program that starts the workload may
+ * mount its own directory there (Hermes does), the drop zone goes inside it.
+ * `kind` names the setting in the error message.
+ */
+export function assertMountTarget(value: string, kind = 'in-container mount root'): string {
+  const path = value.replace(/\/+$/, '') || '/';
+  if (!ABS_PATH.test(path) || DOT_PART.test(path)) {
+    invalid(`incorrect ${kind}: '${value}'. Use an absolute path with letters, digits, '_', '.' and '-'.`);
+  }
+  if (path === '/') {
+    invalid(
+      `the ${kind} cannot be ${value}: the workload uses it. Use a new directory, for example /mnt/dyn.`,
+    );
+  }
+  const reserved = RESERVED_MOUNT_TARGETS.find((dir) => path === dir || path.startsWith(`${dir}/`));
+  if (reserved) {
+    invalid(
+      `the ${kind} cannot be ${value}: the workload uses ${reserved}. ` +
+        'Use a new directory, for example /mnt/dyn or /workspace/dyn.',
+    );
+  }
+  if (path === '/workspace') {
+    invalid(
+      `the ${kind} cannot be ${value}: the program that starts the workload may mount its own ` +
+        'directory there (Hermes does). Use a directory inside it, for example /workspace/dyn.',
+    );
+  }
+  return path;
+}
+
 /** True for names of the host computer. */
 export function isHostComputer(host: string): boolean {
   return ['localhost', '127.0.0.1', 'host.docker.internal', 'host.orb.internal'].includes(host);

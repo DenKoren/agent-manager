@@ -285,7 +285,10 @@ describe('mount operations', () => {
       networks: [],
     });
     await toolkit.addMount({ agent: 'a', hostPath: hostDir, name: 'm' });
-    expect(fake.ctx.zone.bind).toHaveBeenCalledWith('a', expect.objectContaining({ name: 'm' }), 99);
+    expect(fake.ctx.zone.bind).toHaveBeenCalledWith('a', expect.objectContaining({ name: 'm' }), {
+      mountTarget: '/mnt/dyn',
+      workloadPid: 99,
+    });
   });
 });
 
@@ -520,7 +523,7 @@ describe('containers found by labels', () => {
 
     const status = await toolkit.getAgentStatus({ name: 'd' });
     expect(status).toMatchObject({
-      apiVersion: 1,
+      apiVersion: 2,
       containerSelector: 'label=hermes-agent=1,hermes-profile=default',
       networkOwner: 'managed',
     });
@@ -560,6 +563,113 @@ describe('external network', () => {
   });
 });
 
+describe('in-container mount root', () => {
+  it('saves the path of the agent and applies it to the workload setup', async () => {
+    await toolkit.createAgent({ name: 'a' });
+    const result = await toolkit.setMountTarget({ agent: 'a', root: '/data/dyn' });
+    expect(result).toMatchObject({
+      setting: 'in-container-mount-root',
+      root: '/data/dyn',
+      previous: '',
+      effective: '/data/dyn',
+      restart: false,
+      containers: [],
+    });
+    expect((await toolkit.getWorkloadSetup({ name: 'a' })).mountArg).toBe(
+      'type=bind,source=/srv/agent-manager/a,target=/data/dyn,bind-propagation=rslave',
+    );
+    expect((await toolkit.getAgentStatus({ name: 'a' })).setup.mountTarget).toBe('/data/dyn');
+    // The setting is saved, not only in memory.
+    expect((await fake.ctx.state.get('a'))?.mountTarget).toBe('/data/dyn');
+    // A mount of the agent follows the new root.
+    const mount = await toolkit.addMount({ agent: 'a', hostPath: hostDir, name: 'p' });
+    expect(await toolkit.listMounts({ agent: 'a' })).toEqual([mount]);
+    expect((await toolkit.getWorkloadSetup({ name: 'a' })).mountTarget).toBe('/data/dyn');
+  });
+
+  it('an empty value removes the setting, so the default applies again', async () => {
+    await toolkit.createAgent({ name: 'a' });
+    await toolkit.setMountTarget({ agent: 'a', root: '/data/dyn' });
+    expect(await toolkit.setMountTarget({ agent: 'a', root: '' })).toMatchObject({
+      root: '',
+      previous: '/data/dyn',
+      effective: '/mnt/dyn',
+    });
+  });
+
+  it('lists the running containers that mount another path', async () => {
+    await toolkit.createAgent({ name: 'a' });
+    fake.setContainer({
+      id: 'x',
+      name: 'a',
+      running: true,
+      status: 'running',
+      pid: 99,
+      labels: {},
+      mounts: [
+        { source: '/srv/agent-manager/a', destination: '/mnt/dyn', propagation: 'rslave', readWrite: true },
+      ],
+      networks: [],
+    });
+    const changed = await toolkit.setMountTarget({ agent: 'a', root: '/data/dyn' });
+    expect(changed).toMatchObject({ restart: true, containers: ['a'] });
+    const same = await toolkit.setMountTarget({ agent: 'a', root: '/mnt/dyn' });
+    expect(same).toMatchObject({ restart: false, containers: [] });
+  });
+
+  it('reports a container that mounts the zone at another path as stale, and keeps the files there', async () => {
+    await toolkit.createAgent({ name: 'a' });
+    fake.setContainer({
+      id: 'x',
+      name: 'a',
+      running: true,
+      status: 'running',
+      pid: 99,
+      labels: {},
+      mounts: [
+        { source: '/srv/agent-manager/a', destination: '/mnt/dyn', propagation: 'rslave', readWrite: true },
+      ],
+      networks: [],
+    });
+    await toolkit.setMountTarget({ agent: 'a', root: '/data/dyn' });
+
+    // The container keeps the old path: the tool says so instead of binding into the wrong place.
+    await expect(toolkit.addMount({ agent: 'a', hostPath: hostDir, name: 'p' })).rejects.toMatchObject({
+      code: 'WORKLOAD_STALE',
+      message: expect.stringMatching(/mounts its drop zone at \/mnt\/dyn, not at \/data\/dyn/),
+    });
+
+    const status = await toolkit.getAgentStatus({ name: 'a' });
+    expect(status.setup.mountTarget).toBe('/data/dyn');
+    expect(status.containers).toEqual([
+      expect.objectContaining({ name: 'a', mountTarget: '/mnt/dyn', propagation: 'rslave' }),
+    ]);
+  });
+
+  it('the hermes-desktop agent resets to the default of its type', async () => {
+    await toolkit.createAgent({ type: 'hermes-desktop', name: 'hd' });
+    expect((await toolkit.getWorkloadSetup({ name: 'hd' })).mountTarget).toBe('/workspace/dyn');
+    await toolkit.setMountTarget({ agent: 'hd', root: '/data/dyn' });
+    const reset = await toolkit.setMountTarget({ agent: 'hd', root: '' });
+    expect(reset).toMatchObject({ root: '', previous: '/data/dyn', effective: '/workspace/dyn' });
+    expect((await toolkit.getWorkloadSetup({ name: 'hd' })).mountArg).toBe(
+      'type=bind,source=/srv/agent-manager/hd,target=/workspace/dyn,bind-propagation=rslave',
+    );
+  });
+
+  it('refuses a relative path and the directories of the workload', async () => {
+    await toolkit.createAgent({ name: 'a' });
+    for (const root of ['data/dyn', '/data/../dyn', '/', '/root', '/etc', '/workspace', '/workspace/.']) {
+      await expect(toolkit.setMountTarget({ agent: 'a', root })).rejects.toMatchObject({
+        code: 'INVALID_ARGUMENT',
+      });
+    }
+    await expect(toolkit.setMountTarget({ agent: 'nope', root: '/data/dyn' })).rejects.toMatchObject({
+      code: 'AGENT_NOT_FOUND',
+    });
+  });
+});
+
 describe('hermes-desktop', () => {
   it('finds the sandboxes of a profile, has an external network, and configures Hermes on request', async () => {
     const config = join(hostDir, 'config.yaml');
@@ -572,12 +682,12 @@ describe('hermes-desktop', () => {
     });
     expect(await fake.ctx.state.get('hd')).toMatchObject({ network: 'external', container: '' });
     expect(result.notes?.[0]).toContain(
-      'added --mount=type=bind,source=/srv/agent-manager/hd,target=/mnt/dyn',
+      'added --mount=type=bind,source=/srv/agent-manager/hd,target=/workspace/dyn',
     );
     const text = await readFile(config, 'utf8');
     expect(text).toContain('# mine');
     expect(text).toContain(
-      '- --mount=type=bind,source=/srv/agent-manager/hd,target=/mnt/dyn,bind-propagation=rslave',
+      '- --mount=type=bind,source=/srv/agent-manager/hd,target=/workspace/dyn,bind-propagation=rslave',
     );
     expect(await readFile(`${config}.agent-manager.bak`, 'utf8')).toContain('backend: docker');
     // A second run changes nothing; the labels of the profile find the containers.
@@ -595,6 +705,18 @@ describe('hermes-desktop', () => {
       code: 'INVALID_ARGUMENT',
     });
   });
+
+  it('replaces the old mount flag after a change of the in-container mount root', async () => {
+    const config = join(hostDir, 'config.yaml');
+    await writeFile(config, '# mine\nterminal:\n  backend: docker\n');
+    await toolkit.createAgent({ type: 'hermes-desktop', name: 'h2', options: { config }, configure: true });
+    await toolkit.setMountTarget({ agent: 'h2', root: '/data/dyn' });
+    await toolkit.prepareAgent({ name: 'h2', configure: true });
+    const text = await readFile(config, 'utf8');
+    expect(text).toContain('target=/data/dyn');
+    expect(text).not.toContain('target=/workspace/dyn');
+    expect(text.match(/--mount=type=bind/g)).toHaveLength(1);
+  });
 });
 
 describe('watch', () => {
@@ -606,7 +728,12 @@ describe('watch', () => {
     pid: 9,
     labels: { 'hermes-agent': '1', 'hermes-profile': 'default' },
     mounts: [
-      { source: '/srv/agent-manager/w', destination: '/mnt/dyn', propagation: 'rslave', readWrite: true },
+      {
+        source: '/srv/agent-manager/w',
+        destination: '/workspace/dyn',
+        propagation: 'rslave',
+        readWrite: true,
+      },
     ],
     networks: [],
   });
@@ -768,6 +895,7 @@ describe('same-path mounts and ACP', () => {
     expect(fake.ctx.links.link).toHaveBeenCalledWith(
       'a',
       expect.objectContaining({ name: 'p', samePath: true }),
+      '/mnt/dyn',
     );
 
     fake.ctx.links.link.mockRejectedValueOnce(new Error('path taken'));
@@ -778,7 +906,11 @@ describe('same-path mounts and ACP', () => {
     expect((await fake.ctx.state.get('a'))?.mounts.map((m) => m.name)).toEqual(['p']);
 
     await toolkit.removeMount({ agent: 'a', name: 'p' });
-    expect(fake.ctx.links.unlink).toHaveBeenCalledWith('a', expect.objectContaining({ name: 'p' }));
+    expect(fake.ctx.links.unlink).toHaveBeenCalledWith(
+      'a',
+      expect.objectContaining({ name: 'p' }),
+      '/mnt/dyn',
+    );
   });
 
   it('makes the links again after a start', async () => {

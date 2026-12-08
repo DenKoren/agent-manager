@@ -453,6 +453,89 @@ describe('agent commands', () => {
   });
 });
 
+describe('configure in-container-mount-root', () => {
+  it('maps the arguments and prints the new path', async () => {
+    const setMountTarget = vi.fn(async (input: { agent: string; root: string }) => ({
+      agent: input.agent,
+      setting: 'in-container-mount-root' as const,
+      root: input.root,
+      previous: '',
+      effective: input.root,
+      restart: false,
+      containers: [],
+      configurable: false,
+    }));
+    const r = await cli(
+      ['configure', 'in-container-mount-root', 'hermes-desktop', '/workspace/dyn'],
+      fakeToolkit({ setMountTarget }),
+    );
+    expect(r.code).toBe(0);
+    expect(setMountTarget).toHaveBeenCalledWith({ agent: 'hermes-desktop', root: '/workspace/dyn' });
+    expect(r.out).toBe(
+      'hermes-desktop: the drop zone is at /workspace/dyn in the workload\n' +
+        'saved: /workspace/dyn (was: the default)\n',
+    );
+  });
+
+  it('names the containers to restart and the configure step of the type', async () => {
+    const setMountTarget = vi.fn(async () => ({
+      agent: 'hd',
+      setting: 'in-container-mount-root' as const,
+      root: '/data/dyn',
+      previous: '/workspace/dyn',
+      effective: '/data/dyn',
+      restart: true,
+      containers: ['hermes-aaaa'],
+      configurable: true,
+    }));
+    const r = await cli(
+      ['configure', 'in-container-mount-root', 'hd', '/data/dyn'],
+      fakeToolkit({ setMountTarget }),
+    );
+    expect(r.out).toContain('saved: /data/dyn (was: /workspace/dyn)');
+    expect(r.out).toContain('these containers keep the path they were made with: hermes-aaaa');
+    expect(r.out).toContain('agent-manager agent prepare hd --configure');
+  });
+
+  it('an empty value removes the saved path, and --json prints the result', async () => {
+    const setMountTarget = vi.fn(async () => ({
+      agent: 'hd',
+      setting: 'in-container-mount-root' as const,
+      root: '',
+      previous: '/data/dyn',
+      effective: '/workspace/dyn',
+      restart: false,
+      containers: [],
+      configurable: true,
+    }));
+    const r = await cli(['configure', 'in-container-mount-root', 'hd', ''], fakeToolkit({ setMountTarget }));
+    expect(r.out).toContain('the drop zone is at /workspace/dyn in the workload');
+    expect(r.out).toContain('saved path removed');
+    const json = await cli(
+      ['--json', 'configure', 'in-container-mount-root', 'hd', ''],
+      fakeToolkit({ setMountTarget }),
+    );
+    expect(JSON.parse(json.out)).toMatchObject({
+      root: '',
+      previous: '/data/dyn',
+      effective: '/workspace/dyn',
+      restart: false,
+      containers: [],
+    });
+  });
+});
+
+describe('mounts ls', () => {
+  it('shows the path of the agent, not the default path of the tool', async () => {
+    const listMounts = vi.fn(async () => [
+      { agent: 'hermes', name: 'proj', hostPath: '/h/p', readOnly: false, active: true },
+    ]);
+    const getWorkloadSetup = vi.fn(async () => ({ ...setup, mountTarget: '/data/dyn' }));
+    const r = await cli(['mounts', 'ls', 'hermes'], fakeToolkit({ listMounts, getWorkloadSetup }));
+    expect(r.out).toContain('/data/dyn/proj');
+  });
+});
+
 describe('shell', () => {
   it('opens a shell and returns its exit code; arguments after the agent are the command', async () => {
     const openShell = vi.fn(async () => ({ exitCode: 7 }));

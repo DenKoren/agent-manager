@@ -75,17 +75,21 @@ export class DropZone {
 
   /**
    * Bind a host directory into the zone. If `workloadPid` is given, first
-   * make sure that the workload sees the zone (it does not if it started
-   * before the zone).
+   * make sure that the workload sees the zone at `mountTarget` (it does not if
+   * it started before the zone, or if it mounts the zone at another path).
    */
-  async bind(agent: string, mount: MountSpec, workloadPid?: number): Promise<void> {
+  async bind(
+    agent: string,
+    mount: MountSpec,
+    { mountTarget, workloadPid }: { mountTarget: string; workloadPid?: number },
+  ): Promise<void> {
     const r = await this.vm.run(BIND, [
       mount.hostPath,
       `${this.zonePath(agent)}/${mount.name}`,
       mount.readOnly ? '1' : '0',
       this.config.vmRoot,
       workloadPid ? String(workloadPid) : '',
-      this.config.mountTarget,
+      mountTarget,
     ]);
     switch (r.code) {
       case 0:
@@ -107,13 +111,9 @@ export class DropZone {
     }
   }
 
-  /** True if the workload with this PID sees the zone of the agent (it does not if it started before the zone). */
-  async workloadSees(agent: string, workloadPid: number): Promise<boolean> {
-    const r = await this.vm.run(SEES_ZONE, [
-      this.zonePath(agent),
-      String(workloadPid),
-      this.config.mountTarget,
-    ]);
+  /** True if the workload with this PID sees the zone of the agent at `mountTarget` (it does not if it started before the zone). */
+  async workloadSees(agent: string, workloadPid: number, mountTarget: string): Promise<boolean> {
+    const r = await this.vm.run(SEES_ZONE, [this.zonePath(agent), String(workloadPid), mountTarget]);
     if (r.code === 0) return true;
     if (r.code === VmExit.WorkloadStale) return false;
     throw this.fail('drop zone check', r.stderr);

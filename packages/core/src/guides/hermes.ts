@@ -5,6 +5,7 @@ export const hermesGuide = defineGuide({
   topic: 'hermes',
   summary: 'Run the hermes agent (NousResearch/hermes-agent) in a sandbox',
   defaultAgent: 'hermes',
+  type: 'hermes',
   render(s) {
     const a = s.agent;
     const named = a === 'hermes' ? '' : ` --name ${a}`;
@@ -56,6 +57,7 @@ export const hermesGuide = defineGuide({
             `$ agent-manager mount add --ro ${a} ~/work/docs reference     # read-only:  ${s.mountTarget}/reference`,
             `$ agent-manager mount ls ${a}`,
             `$ agent-manager mount rm ${a} reference                       # detach`,
+            `The path in the container is a setting: "agent-manager configure in-container-mount-root ${a} /data/dyn".`,
             `Tell hermes to work in ${s.mountTarget}/<name>. Use its "local" terminal backend, so that its`,
             'commands run in this container. Do not give it the Docker socket: with the socket, it can',
             'leave the sandbox.',

@@ -7,6 +7,7 @@ import {
 } from '@agent-manager/contract';
 import { runningContainers } from '../agent/containers.js';
 import { type AgentRecord, forwarderSpecs, proxyWanted } from '../agent/record.js';
+import { agentMountTarget } from '../agent/setup.js';
 import type { ContainerInfo } from '../backend/docker.js';
 import type { Context } from '../context.js';
 import { assertAgentName } from '../validate.js';
@@ -113,10 +114,11 @@ export async function syncLinks(ctx: Context, record: AgentRecord): Promise<Rest
   const issues: RestoreIssue[] = [];
   const mounts = record.mounts.filter((m) => m.samePath);
   if (mounts.length === 0) return issues;
+  const mountTarget = agentMountTarget(ctx, record);
   for (const container of await runningContainers(ctx, record)) {
     for (const mount of mounts) {
       try {
-        await ctx.links.link(container.name, mount);
+        await ctx.links.link(container.name, mount, mountTarget);
       } catch (error) {
         issues.push({ kind: 'mount', item: mount.name, message: message(error) });
       }

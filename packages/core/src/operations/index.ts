@@ -25,6 +25,7 @@ import { removeMount } from './remove-mount.js';
 import { runAcp } from './run-acp.js';
 import { runAgent } from './run-agent.js';
 import { setInternet } from './set-internet.js';
+import { setMountTarget } from './set-mount-target.js';
 import { startAgent } from './start-agent.js';
 import { stopAgent } from './stop-agent.js';
 import { updateAgent } from './update-agent.js';
@@ -53,6 +54,7 @@ export const operations = {
   allowWeb,
   denyWeb,
   setInternet,
+  setMountTarget,
   connectNetwork,
   disconnectNetwork,
   getNetworkAccess,

@@ -90,7 +90,7 @@ async function onStart(ctx: Context, options: WatchOptions, id: string, attribut
     const container = await ctx.docker.container(id);
     if (!container) continue;
     try {
-      checkWorkloadMount(ctx, record.name, container);
+      checkWorkloadMount(ctx, record, container);
     } catch (error) {
       options.log(`${record.name}: container ${name}: ${message(error)}`);
       continue;

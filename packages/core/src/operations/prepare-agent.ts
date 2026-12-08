@@ -7,6 +7,7 @@ import {
 } from '@agent-manager/contract';
 import { workloadContainers } from '../agent/containers.js';
 import { type AgentRecord, forwarderSpecs, proxyWanted } from '../agent/record.js';
+import { agentMountTarget } from '../agent/setup.js';
 import { type AgentSpec, applySpec, newAgentRecord } from '../agent/spec.js';
 import { staleIssues } from '../agent/workload.js';
 import { agentType } from '../agent-types/index.js';
@@ -37,6 +38,7 @@ export async function restoreAgent(
 ): Promise<PrepareResult> {
   const agent = record.name;
   const issues: RestoreIssue[] = [];
+  const mountTarget = agentMountTarget(ctx, record);
 
   const managed = record.network === 'managed';
   issues.push(...(await ensureZone(ctx, agent)));
@@ -61,7 +63,7 @@ export async function restoreAgent(
     if (current && current.hostPath === mount.hostPath && current.readOnly === mount.readOnly) continue;
     try {
       if (current) await ctx.zone.unbind(agent, mount.name, true);
-      await ctx.zone.bind(agent, mount);
+      await ctx.zone.bind(agent, mount, { mountTarget });
     } catch (error) {
       issues.push({ kind: 'mount', item: mount.name, message: message(error) });
     }

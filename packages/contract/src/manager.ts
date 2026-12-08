@@ -2,6 +2,7 @@ import type {
   AgentInfo,
   ConnectResult,
   MountInfo,
+  MountTargetInfo,
   NetworkAccess,
   PortGrant,
   PortTarget,
@@ -69,6 +70,20 @@ export interface SandboxManager {
   removeMount(input: { agent: string; name: string; force?: boolean }): Promise<void>;
 
   listMounts(input: { agent: string }): Promise<MountInfo[]>;
+
+  /**
+   * Set the in-container mount root of the agent: the path in the workload
+   * where the drop zone appears, so that mount `<name>` is at `<root>/<name>`.
+   * An empty `root` removes the saved path, so the default of the agent type
+   * (else the default of the tool) applies again.
+   *
+   * The path is saved. A workload that exists keeps the path it started with;
+   * a new workload uses the new path. `restart` tells whether a running
+   * workload still mounts the drop zone at another path. Fails with
+   * AGENT_NOT_FOUND or INVALID_ARGUMENT (not an absolute path, a "." or ".."
+   * part, or a directory that the workload needs).
+   */
+  setMountTarget(input: { agent: string; root: string }): Promise<MountTargetInfo>;
 
   /**
    * Grant access to one TCP port. The workload connects to `alias:port`.

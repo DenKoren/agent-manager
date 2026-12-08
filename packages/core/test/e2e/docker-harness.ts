@@ -5,6 +5,7 @@ import { networkInterfaces, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AgentProbe, OracleHarness } from '@agent-manager/contract';
 import {
+  agentMountTarget,
   type Context,
   createContext,
   createToolkit,
@@ -30,11 +31,11 @@ export async function ensureProbeImage(ctx: Context): Promise<void> {
   await ctx.docker.build(PROBE_IMAGE, `FROM ${DEFAULT_HELPER_IMAGE}\nRUN apk add --no-cache curl socat\n`);
 }
 
-export function dockerProbe(ctx: Context, agent: string): AgentProbe {
+export function dockerProbe(ctx: Context, agent: string, mountRoot = ctx.config.mountTarget): AgentProbe {
   const sh = (script: string, ...args: string[]) =>
     ctx.docker.exec(agent, ['sh', '-c', script, 'sh', ...args]);
   return {
-    mountRoot: ctx.config.mountTarget,
+    mountRoot,
     async readFile(path) {
       const r = await sh('cat "$1"', path);
       return r.code === 0 ? r.stdout : null;
@@ -112,8 +113,15 @@ export async function makeDockerHarness(): Promise<OracleHarness> {
         });
         if (result.exitCode !== 0) throw new Error(`docker run failed: ${result.output}`);
       }
+      // The path of the drop zone in the container: the destination of its mount.
+      const zone = ctx.zone.zonePath(agent);
+      const destination = (await ctx.docker.container(agent))?.mounts.find(
+        (m) => m.source === zone,
+      )?.destination;
+      const record = await ctx.state.get(agent);
+      const mountRoot = destination ?? (record ? agentMountTarget(ctx, record) : ctx.config.mountTarget);
       workloads.add(agent);
-      return dockerProbe(ctx, agent);
+      return dockerProbe(ctx, agent, mountRoot);
     },
     async startWorkloadService(agent, reply) {
       await ctx.docker.ok([

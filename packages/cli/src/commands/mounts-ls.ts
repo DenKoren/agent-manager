@@ -8,8 +8,9 @@ export default defineCommand({
   args: [{ name: 'agent', complete: 'agent' }],
   async run(ctx, args) {
     const toolkit = ctx.toolkit();
-    const mounts = await toolkit.listMounts({ agent: str(args, 'agent') });
-    const { mountTarget } = await toolkit.getSettings();
+    const agent = str(args, 'agent');
+    const mounts = await toolkit.listMounts({ agent });
+    const { mountTarget } = await toolkit.getWorkloadSetup({ name: agent });
     ctx.print(mounts, () => formatMounts(ctx.output, mounts, mountTarget));
     return 0;
   },

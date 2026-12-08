@@ -2,19 +2,21 @@ import type { MountInfo, NetworkAccess } from '@agent-manager/contract';
 import { selectorText, workloadContainers } from '../agent/containers.js';
 import type { AgentCommands } from '../agent/record.js';
 import { type WorkloadSetup, workloadSetup } from '../agent/setup.js';
-import { agentCommands, isStale } from '../agent/workload.js';
+import { agentCommands, isStale, zoneMount } from '../agent/workload.js';
 import { defineOperation } from '../operation.js';
 import { getNetworkAccess } from './get-network-access.js';
 import { listMounts } from './list-mounts.js';
 import { type AgentSummary, agentInfo, requireRecord } from './shared.js';
 
 /** The version of the JSON form of the status. It changes when a field changes or goes. */
-export const STATUS_API_VERSION = 1;
+export const STATUS_API_VERSION = 2;
 
 export interface WorkloadContainerStatus {
   name: string;
   id: string;
   running: boolean;
+  /** The path where the container mounts the drop zone, or null if it does not mount it. */
+  mountTarget: string | null;
   /** The propagation of the drop zone mount, or "missing" if the container does not bind the zone. */
   propagation: string;
   /** True if the container runs but cannot see the zone (it started before the zone). */
@@ -44,6 +46,7 @@ export const getAgentStatus = defineOperation<{ name: string }, AgentStatus>({
   summary: 'Show all information about one agent',
   async run(ctx, { name }) {
     const record = await requireRecord(ctx, name);
+    const setup = workloadSetup(ctx, record);
     const [containers, mounts, network] = await Promise.all([
       workloadContainers(ctx, record),
       listMounts.run(ctx, { agent: name }),
@@ -54,19 +57,22 @@ export const getAgentStatus = defineOperation<{ name: string }, AgentStatus>({
       agent: agentInfo(record, containers),
       containerSelector: selectorText(record),
       containers: await Promise.all(
-        containers.map(async (c) => ({
-          name: c.name,
-          id: c.id,
-          running: c.running,
-          propagation:
-            c.mounts.find((m) => m.destination === ctx.config.mountTarget)?.propagation ?? 'missing',
-          stale: await isStale(ctx, record, c),
-        })),
+        containers.map(async (c) => {
+          const mount = zoneMount(ctx, record.name, c);
+          return {
+            name: c.name,
+            id: c.id,
+            running: c.running,
+            mountTarget: mount?.destination ?? null,
+            propagation: mount?.propagation ?? 'missing',
+            stale: await isStale(ctx, record, c),
+          };
+        }),
       ),
       networkOwner: record.network,
       mounts,
       network,
-      setup: workloadSetup(ctx, record),
+      setup,
       commands: agentCommands(ctx, record),
       ownCommands: Object.keys(record.commands),
     };

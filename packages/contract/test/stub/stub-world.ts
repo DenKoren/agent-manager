@@ -3,6 +3,7 @@ import {
   type ConnectResult,
   type MountInfo,
   type MountSpec,
+  type MountTargetInfo,
   type NetworkAccess,
   type PortGrant,
   type PortTarget,
@@ -22,6 +23,8 @@ import {
 interface SavedAgent {
   name: string;
   createdAt: string;
+  /** The saved in-container mount root. Empty: the default. */
+  mountRoot: string;
   mounts: MountSpec[];
   ports: PortGrant[];
   web: string[];
@@ -38,14 +41,50 @@ interface Runtime {
 interface Workload {
   running: boolean;
   networks: Set<string>;
+  /** The in-container mount root that the workload started with. */
+  mountRoot: string;
 }
 
+/** The default in-container mount root of the stub (it has no agent types). */
+export const DEFAULT_MOUNT_ROOT = '/mnt/dyn';
+
 const NAME = /^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/;
+const ABS_PATH = /^(\/[A-Za-z0-9_.-]+)+$/;
+const DOT_PART = /(^|\/)\.\.?(\/|$)/;
+/** The directories of a workload that a mount must not cover. */
+const RESERVED_PATHS = [
+  '/',
+  '/root',
+  '/etc',
+  '/usr',
+  '/bin',
+  '/lib',
+  '/home',
+  '/tmp',
+  '/var',
+  '/proc',
+  '/sys',
+  '/dev',
+  '/run',
+  '/boot',
+];
 const ALIAS = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/;
 const PATTERN = /^[a-z0-9*?][a-z0-9*?.-]*$/;
 
 function invalid(message: string): never {
   throw new SandboxError(SandboxErrorCode.InvalidArgument, message);
+}
+
+/** Check a path in the workload and return it without a trailing slash. */
+function mountRootPath(value: string): string {
+  const path = value.replace(/\/+$/, '') || '/';
+  if (!ABS_PATH.test(path) || DOT_PART.test(path))
+    invalid(`incorrect in-container mount root '${value}': use an absolute path`);
+  if (RESERVED_PATHS.includes(path))
+    invalid(`the in-container mount root cannot be ${value}: the workload uses it`);
+  if (RESERVED_PATHS.some((dir) => dir !== '/' && path.startsWith(`${dir}/`)))
+    invalid(`the in-container mount root cannot be ${value}: the workload uses a directory above it`);
+  return path;
 }
 
 function portKey(alias: string, port: number): string {
@@ -123,6 +162,7 @@ export class StubManager implements SandboxManager {
       agent = {
         name,
         createdAt: new Date().toISOString(),
+        mountRoot: '',
         mounts: [],
         ports: [],
         web: [],
@@ -188,6 +228,24 @@ export class StubManager implements SandboxManager {
       throw new SandboxError(SandboxErrorCode.MountNotFound, input.name);
     agent.mounts = agent.mounts.filter((m) => m.name !== input.name);
     this.world.runtimeOf(agent.name).activeMounts.delete(input.name);
+  }
+
+  /** The in-container mount root that is in effect: the saved path, or the default. */
+  mountTarget(agentName: string): string {
+    return this.world.saved.get(agentName)?.mountRoot || DEFAULT_MOUNT_ROOT;
+  }
+
+  async setMountTarget({ agent: name, root }: { agent: string; root: string }): Promise<MountTargetInfo> {
+    const agent = this.require(name);
+    agent.mountRoot = root.trim() === '' ? '' : mountRootPath(root.trim());
+    const effective = this.mountTarget(name);
+    const workload = this.world.workloads.get(name);
+    return {
+      agent: name,
+      root: agent.mountRoot,
+      effective,
+      restart: Boolean(workload?.running) && workload?.mountRoot !== effective,
+    };
   }
 
   async listMounts({ agent: name }: { agent: string }): Promise<MountInfo[]> {

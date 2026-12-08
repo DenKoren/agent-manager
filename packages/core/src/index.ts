@@ -9,7 +9,7 @@ export {
   newRecord,
   proxyWanted,
 } from './agent/record.js';
-export { type WorkloadSetup, workloadSetup } from './agent/setup.js';
+export { agentMountTarget, type WorkloadSetup, workloadSetup } from './agent/setup.js';
 export type { AgentSpec } from './agent/spec.js';
 export { agentCommands, commandEnv, type StartResult } from './agent/workload.js';
 export { expandPath, hermesDataDir, hermesOverride } from './agent-types/hermes.js';
@@ -43,6 +43,7 @@ export type { Settings } from './operations/get-settings.js';
 export { createToolkit, operations, type Toolkit } from './operations/index.js';
 export type { NetworkSummary } from './operations/list-networks.js';
 export type { RunAgentInput, RunAgentResult } from './operations/run-agent.js';
+export type { ConfigureMountRootInput, ConfigureMountRootResult } from './operations/set-mount-target.js';
 export type { AgentSummary } from './operations/shared.js';
 export type { StartAgentInput, StartAgentResult } from './operations/start-agent.js';
 export { matchesAgent, restoreAll, type WatchOptions } from './operations/watch-agents.js';

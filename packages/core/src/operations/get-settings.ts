@@ -1,7 +1,7 @@
 import { defineOperation } from '../operation.js';
 
 export interface Settings {
-  /** Path of the drop zone in the workload: mount `<name>` is at `<mountTarget>/<name>`. */
+  /** Default path of the drop zone in the workload (an agent can save another one). */
   mountTarget: string;
   /** URL of the web proxy in the workload. */
   proxyUrl: string;

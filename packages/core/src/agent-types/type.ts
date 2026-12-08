@@ -24,6 +24,13 @@ export interface AgentTypeDefinition {
   /** Fields of a new agent of this type (for example, internet mode). */
   defaults?: Partial<Pick<AgentRecord, 'internet' | 'web' | 'network' | 'container'>>;
   /**
+   * The default in-container mount root of agents of this type: where the drop
+   * zone appears in the workload when the agent has no saved value. Empty or
+   * not set: the setting of this tool (AGENT_MANAGER_MOUNT_TARGET, /mnt/dyn).
+   * It is made at each use, so a new version of the type applies to saved agents.
+   */
+  defaultMountTarget?: string;
+  /**
    * Check the options and complete them (resolve paths, add defaults).
    * `options` are the saved options with the new options on top.
    */

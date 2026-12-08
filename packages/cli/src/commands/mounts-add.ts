@@ -44,7 +44,7 @@ export default defineCommand({
       readOnly: opts.ro === true,
       ...(opts.samePath === true ? { samePath: true } : {}),
     });
-    const { mountTarget } = await toolkit.getSettings();
+    const { mountTarget } = await toolkit.getWorkloadSetup({ name: mount.agent });
     ctx.print(
       mount,
       () =>

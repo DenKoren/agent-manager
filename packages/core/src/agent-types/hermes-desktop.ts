@@ -16,26 +16,19 @@ export function hermesConfigFile(record: AgentRecord): string {
 
 /**
  * Put one "--mount" argument for the drop zone in terminal.docker_extra_args
- * of a Hermes configuration (YAML text). An older argument of this tool (same
- * mount target and a source in the VM root) is replaced. Comments and the
+ * of a Hermes configuration (YAML text). An older argument of this tool (a
+ * source in the VM root, at any mount target) is replaced: after a change of
+ * the in-container mount root, the old argument must go. Comments and the
  * other settings stay. Returns the new text, or null if nothing changes.
  */
-export function addZoneMount(
-  text: string,
-  mountArg: string,
-  vmRoot: string,
-  mountTarget: string,
-): string | null {
+export function addZoneMount(text: string, mountArg: string, vmRoot: string): string | null {
   const doc = parseDocument(text);
   const path = ['terminal', 'docker_extra_args'];
   if (!isSeq(doc.getIn(path))) doc.setIn(path, doc.createNode([]));
   const seq = doc.getIn(path) as YAMLSeq;
   const wanted = `--mount=${mountArg}`;
   const ours = (value: unknown) =>
-    typeof value === 'string' &&
-    value.startsWith('--mount=') &&
-    value.includes(`source=${vmRoot}/`) &&
-    value.includes(`target=${mountTarget},`);
+    typeof value === 'string' && value.startsWith('--mount=') && value.includes(`source=${vmRoot}/`);
   const values = seq.items.map((item) =>
     item && typeof item === 'object' && 'value' in item ? item.value : item,
   );
@@ -50,7 +43,7 @@ export function addZoneMount(
  * sandbox containers and controls their network (with its egress proxy).
  * This type finds the containers by their labels and attaches directories
  * to them while they run. The containers must bind the drop zone: run
- * "agent-manager prepare NAME --configure" to add it to the Hermes
+ * "agent-manager agent prepare NAME --configure" to add it to the Hermes
  * configuration, or add the "--mount" flag (see "status") yourself.
  */
 export const hermesDesktopType = defineAgentType({
@@ -65,6 +58,9 @@ export const hermesDesktopType = defineAgentType({
     },
   },
   defaults: { network: 'external' },
+  // Hermes mounts its own workspace directory at /workspace (and its home at
+  // /root), so the drop zone goes inside it instead of over it.
+  defaultMountTarget: '/workspace/dyn',
   async normalize(_name, options) {
     return {
       profile: options.profile ?? 'default',
@@ -83,7 +79,7 @@ export const hermesDesktopType = defineAgentType({
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     }
     const setup = workloadSetup(ctx, record);
-    const next = addZoneMount(text, setup.mountArg, ctx.config.vmRoot, ctx.config.mountTarget);
+    const next = addZoneMount(text, setup.mountArg, ctx.config.vmRoot);
     if (next === null) return [`${file} has the drop zone mount already`];
     await mkdir(dirname(file), { recursive: true });
     if (text) await copyFile(file, `${file}.agent-manager.bak`);
@@ -91,7 +87,7 @@ export const hermesDesktopType = defineAgentType({
     return [
       `added --mount=${setup.mountArg} to terminal.docker_extra_args in ${file}` +
         (text ? ` (backup: ${file}.agent-manager.bak)` : ''),
-      'Hermes uses it for new sandbox containers. Remove the old ones (or restart Hermes) to use it now.',
+      'Hermes uses it for new sandbox containers; an existing container keeps its mounts, so remove it.',
     ];
   },
 });

@@ -7,6 +7,7 @@ import agentsPrepare from './agents-prepare.js';
 import agentsSet from './agents-set.js';
 import agentsShow from './agents-show.js';
 import completion from './completion.js';
+import configureMountRoot from './configure-mount-root.js';
 import guide from './guide.js';
 import ls from './ls.js';
 import mountsAdd from './mounts-add.js';
@@ -32,6 +33,10 @@ export const groups: GroupSpec[] = [
   { name: 'agents', summary: 'Create, list, show, prepare and delete agents', aliases: ['agent'] },
   { name: 'mounts', summary: 'Host directories of an agent', aliases: ['mount'] },
   { name: 'net', summary: 'Network access of an agent' },
+  {
+    name: 'configure',
+    summary: 'Settings of the container of an agent (saved; they apply at the next start)',
+  },
 ];
 
 /** The registry of all commands. To add one: write its file, then add it here. */
@@ -63,6 +68,7 @@ export const commands: CommandSpec[] = [
   netConnect,
   netDisconnect,
   netLs,
+  configureMountRoot,
   guide,
   completion,
 ];

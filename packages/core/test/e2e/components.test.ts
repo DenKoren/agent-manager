@@ -61,11 +61,12 @@ describe.skipIf(!e2e)('components on OrbStack', () => {
       command: ['sleep', 'infinity'],
     });
     const container = await ctx.docker.container(agent);
-    expect(await ctx.zone.workloadSees(agent, container?.pid ?? 0)).toBe(true);
+    expect(await ctx.zone.workloadSees(agent, container?.pid ?? 0, ctx.config.mountTarget)).toBe(true);
 
     const probe = dockerProbe(ctx, agent);
-    await ctx.zone.bind(agent, { name: 'rw', hostPath: hostDir, readOnly: false }, container?.pid);
-    await ctx.zone.bind(agent, { name: 'ro', hostPath: hostDir, readOnly: true }, container?.pid);
+    const bind = { mountTarget: ctx.config.mountTarget, workloadPid: container?.pid };
+    await ctx.zone.bind(agent, { name: 'rw', hostPath: hostDir, readOnly: false }, bind);
+    await ctx.zone.bind(agent, { name: 'ro', hostPath: hostDir, readOnly: true }, bind);
     expect(await probe.readFile('/mnt/dyn/rw/f.txt')).toBe('data');
     expect(await probe.writeFile('/mnt/dyn/ro/x.txt', 'x')).toBe(false);
     expect(await ctx.zone.list(agent)).toEqual([
@@ -73,7 +74,13 @@ describe.skipIf(!e2e)('components on OrbStack', () => {
       { name: 'ro', hostPath: hostDir, readOnly: true },
     ]);
     await expect(
-      ctx.zone.bind(agent, { name: 'rw', hostPath: hostDir, readOnly: false }),
+      ctx.zone.bind(
+        agent,
+        { name: 'rw', hostPath: hostDir, readOnly: false },
+        {
+          mountTarget: ctx.config.mountTarget,
+        },
+      ),
     ).rejects.toMatchObject({
       code: 'MOUNT_EXISTS',
     });

@@ -15,7 +15,7 @@ export function formatStatus(o: Output, status: AgentStatus): string {
     formatAgentHeader(o, status.agent),
     '',
     paint(o, 'bold', 'Containers') + paint(o, 'gray', ` (${status.containerSelector})`),
-    formatContainers(o, status.containers),
+    formatContainers(o, status.containers, status.setup.mountTarget),
     '',
     paint(o, 'bold', 'Commands'),
     formatCommands(o, status.commands, status.ownCommands),

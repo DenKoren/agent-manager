@@ -24,7 +24,13 @@ describe('drop zone', () => {
   it('passes the bind arguments in order and maps exit codes to errors', async () => {
     const runner = new FakeRunner().on(() => ({ code: VmExit.WorkloadStale }));
     const ctx = context(runner);
-    await expect(ctx.zone.bind('a', { name: 'm', hostPath: '/h', readOnly: true }, 7)).rejects.toMatchObject({
+    await expect(
+      ctx.zone.bind(
+        'a',
+        { name: 'm', hostPath: '/h', readOnly: true },
+        { mountTarget: '/mnt/dyn', workloadPid: 7 },
+      ),
+    ).rejects.toMatchObject({
       code: 'WORKLOAD_STALE',
     });
     const args = runner.calls[0]?.args ?? [];
@@ -45,8 +51,9 @@ describe('drop zone', () => {
     const runner = new FakeRunner().on(() => ({ code: codes.shift() ?? 0 }));
     const ctx = context(runner);
     const spec = { name: 'm', hostPath: '/h', readOnly: false };
-    await expect(ctx.zone.bind('a', spec)).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
-    await expect(ctx.zone.bind('a', spec)).rejects.toMatchObject({ code: 'MOUNT_EXISTS' });
+    const bind = { mountTarget: '/mnt/dyn' };
+    await expect(ctx.zone.bind('a', spec, bind)).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
+    await expect(ctx.zone.bind('a', spec, bind)).rejects.toMatchObject({ code: 'MOUNT_EXISTS' });
   });
 
   it('reports the entries that Docker made before the root existed', async () => {

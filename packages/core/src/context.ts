@@ -50,7 +50,7 @@ export function createContext(options: ContextOptions = {}): Context {
     forwarders: new Forwarders(docker, config),
     images: new Images(docker, config),
     state: new StateStore(config.stateDir),
-    links: new WorkloadLinks(docker, config),
+    links: new WorkloadLinks(docker),
     host: new HostCommands(runner),
   };
 }

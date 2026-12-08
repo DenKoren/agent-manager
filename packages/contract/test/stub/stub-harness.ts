@@ -1,36 +1,37 @@
 import type { AgentProbe, OracleHarness } from '../../src/index.js';
 import { StubManager, StubWorld } from './stub-world.js';
 
-const ROOT = '/mnt/dyn';
-
 export function makeStubHarness(): OracleHarness {
   const world = new StubWorld();
   const manager = new StubManager(world);
   let counter = 0;
   let nextPort = 20000;
 
-  const probe = (agent: string): AgentProbe => ({
-    mountRoot: ROOT,
-    async readFile(path) {
-      const f = manager.resolveFile(agent, path, ROOT);
-      return f ? (world.hostFiles.get(f.hostPath) ?? null) : null;
-    },
-    async writeFile(path, content) {
-      const f = manager.resolveFile(agent, path, ROOT);
-      if (!f || f.readOnly) return false;
-      world.hostFiles.set(f.hostPath, content);
-      return true;
-    },
-    async tcpRequest(host, port) {
-      return manager.tcp(agent, host, port);
-    },
-    async webReachable(domain) {
-      return manager.web(agent, domain);
-    },
-    async httpGet(url) {
-      return manager.httpGet(agent, url);
-    },
-  });
+  /** A probe of the workload: it sees the mount root that its workload started with. */
+  const probe = (agent: string, root: string): AgentProbe => {
+    return {
+      mountRoot: root,
+      async readFile(path) {
+        const f = manager.resolveFile(agent, path, root);
+        return f ? (world.hostFiles.get(f.hostPath) ?? null) : null;
+      },
+      async writeFile(path, content) {
+        const f = manager.resolveFile(agent, path, root);
+        if (!f || f.readOnly) return false;
+        world.hostFiles.set(f.hostPath, content);
+        return true;
+      },
+      async tcpRequest(host, port) {
+        return manager.tcp(agent, host, port);
+      },
+      async webReachable(domain) {
+        return manager.web(agent, domain);
+      },
+      async httpGet(url) {
+        return manager.httpGet(agent, url);
+      },
+    };
+  };
 
   return {
     manager,
@@ -57,9 +58,14 @@ export function makeStubHarness(): OracleHarness {
     async startWorkload(agent) {
       await manager.getAgent({ name: agent });
       const w = world.workloads.get(agent);
-      if (w) w.running = true;
-      else world.workloads.set(agent, { running: true, networks: new Set() });
-      return probe(agent);
+      if (w) {
+        // A workload that exists keeps the mount root it started with.
+        w.running = true;
+        return probe(agent, w.mountRoot);
+      }
+      const mountRoot = manager.mountTarget(agent);
+      world.workloads.set(agent, { running: true, networks: new Set(), mountRoot });
+      return probe(agent, mountRoot);
     },
     async startWorkloadService(agent, reply) {
       const port = nextPort++;

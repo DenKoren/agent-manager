@@ -17,6 +17,10 @@ It is made for [OrbStack](https://orbstack.dev) on macOS.
 - **Drop zone**: a directory in the OrbStack VM. The workload mounts it with
   `rslave` propagation, so that a directory that `agent-manager mount add` binds into the
   zone appears in the workload at once.
+- **In-container mount root**: the path in the workload where the drop zone appears
+  (`/mnt/dyn` by default, `/workspace/dyn` for the sandboxes of Hermes Desktop). It is one
+  setting for each agent (`configure in-container-mount-root`); a mount of the agent is at
+  `<root>/<name>`. A container keeps the path it was made with: a change applies to new ones.
 - **Sandbox network**: an internal Docker network for each agent. It has no
   access to the internet, to the host computer or to external DNS.
 - **Grants**: access to one TCP port (`net allow`, through a socat forwarder),
@@ -57,6 +61,7 @@ repository. The repository does not change. The path is saved, so `start hermes`
 | `agents list\|show\|create\|prepare\|set\|delete` (or `agent ...`)        | Manage agents. `set` changes the commands and settings of an agent.                            |
 | `mounts add\|rm\|ls` (or `mount ...`)                                     | Host directories of an agent.                                                                  |
 | `net allow\|deny\|web-allow\|web-deny\|internet\|connect\|disconnect\|ls` | Network access.                                                                                |
+| `configure in-container-mount-root NAME PATH`                             | Where the drop zone appears in the workload (applies to new containers).                       |
 | `guide [TOPIC]`                                                           | Step-by-step guides (for example, `guide hermes`).                                             |
 
 ## Usage
@@ -73,6 +78,9 @@ agent-manager net allow --as mcp hermes localhost:3000  # the workload uses mcp:
 agent-manager net internet hermes on                    # all web domains, but not this computer
 agent-manager mount ls hermes
 agent-manager net ls hermes
+
+agent-manager configure in-container-mount-root box /data/dyn   # the drop zone at /data/dyn
+agent-manager configure in-container-mount-root box ''          # the default again
 
 agent-manager agents delete --force hermes              # remove the workload and the agent
 # With Docker Compose: docker compose down && agent-manager agents delete hermes
@@ -101,22 +109,43 @@ egress proxy. agent-manager can still attach directories to such containers whil
   selects one. `stop` and `agents delete --force` do not stop or remove them.
 - `--network external` leaves the network to the other program: the tool makes no network, proxy
   or forwarders, and the `net` commands refuse.
-- The containers must bind the drop zone. `status` gives the flag:
-  `--mount=type=bind,source=/srv/agent-manager/NAME,target=/mnt/dyn,bind-propagation=rslave`.
+- The containers must bind the drop zone. `status` gives the flag, with the in-container mount root
+  of the agent: `--mount=type=bind,source=/srv/agent-manager/NAME,target=ROOT,bind-propagation=rslave`.
 
 The `hermes-desktop` type sets all of this for a Hermes profile:
 
 ```sh
-agent-manager agent create hermes-desktop --configure    # adds the --mount flag to ~/.hermes/config.yaml
+agent-manager agent create hermes-desktop --configure    # adds the --mount flag to the config of the profile
 agent-manager watch --remove-stale --install             # keep the zone ready (launchd, at login)
-docker rm -f $(docker ps -aq --filter label=hermes-agent=1)   # once: Hermes makes new sandboxes with the mount
+docker rm -f $(docker ps -aq --filter label=hermes-agent=1 \
+  --filter label=hermes-profile=default)                 # once: Hermes makes new sandboxes with the mount
 agent-manager mount add --rw hermes-desktop ~/work/project
 agent-manager status hermes-desktop                      # each sandbox: ZONE MOUNT rslave
 ```
 
+Hermes mounts its own directories in the sandbox: its home (configuration, skills, credentials) at
+`/root` and its workspace at `/workspace` (a bind of `<sandbox>/workspace`, or a tmpfs). The type
+therefore puts the drop zone at `/workspace/dyn`, inside the workspace of Hermes, and not at
+`/workspace`. The `--mount` of `docker_extra_args` is applied after the mounts
+of Hermes, so a mount on `/workspace` would cover its workspace in the container. Hermes decides
+whether `/workspace` is taken only from `terminal.docker_volumes` (a `:/workspace` substring): it
+would neither skip its own mount nor warn, and its file tools, working directory and `MEDIA:` paths
+assume its own `/workspace` all the same. Use another path with
+`agent-manager configure in-container-mount-root hermes-desktop PATH` (for example
+`/workspace/work` or `/data/dyn`), then `agent-manager agent prepare hermes-desktop --configure`,
+and remove the old sandboxes so that Hermes makes new ones.
+
+An agent created before this version has no saved root. Its `status` shows the new path
+(`/workspace/dyn`) while the sandboxes that already exist still mount the zone at `/mnt/dyn`:
+`--configure` replaces the old `--mount` line, and removing the sandboxes makes Hermes use the new
+one.
+
 `--configure` adds or updates one line in `terminal.docker_extra_args` of the Hermes configuration
 of the profile (`--profile NAME`, `--hermes-config FILE`); it keeps the comments and the other
-settings, and saves a backup next to the file.
+settings, and saves a backup next to the file. A line of this tool with another mount target is
+replaced, so the configuration follows a new in-container mount root. Hermes reuses a sandbox
+container that exists already (its reuse fingerprint does not include `docker_extra_args`), so
+remove the old containers after a change: Hermes makes new ones at its next command.
 
 ### Keep agents ready: watch
 
@@ -344,13 +373,13 @@ pnpm agent-manager --help     # run the built CLI
 
 ## Settings
 
-| Variable                     | Default                   | Meaning                                                                           |
-| ---------------------------- | ------------------------- | --------------------------------------------------------------------------------- |
-| `AGENT_MANAGER_STATE_DIR`    | `~/.config/agent-manager` | Saved state of the agents.                                                        |
-| `AGENT_MANAGER_VM_ROOT`      | `/srv/agent-manager`      | Drop zone root in the OrbStack VM. The drop zone of an agent is `<root>/<agent>`. |
-| `AGENT_MANAGER_MOUNT_TARGET` | `/mnt/dyn`                | Path of the drop zone in the workload.                                            |
-| `AGENT_MANAGER_PREFIX`       | `agm`                     | Prefix of Docker names: network `<prefix>-<agent>`, proxy alias `<prefix>-proxy`. |
-| `AGENT_MANAGER_HELPER_IMAGE` | `alpine:3.22@sha256:…`    | Image of the VM helper and base of the network image.                             |
+| Variable                     | Default                   | Meaning                                                                              |
+| ---------------------------- | ------------------------- | ------------------------------------------------------------------------------------ |
+| `AGENT_MANAGER_STATE_DIR`    | `~/.config/agent-manager` | Saved state of the agents.                                                           |
+| `AGENT_MANAGER_VM_ROOT`      | `/srv/agent-manager`      | Drop zone root in the OrbStack VM. The drop zone of an agent is `<root>/<agent>`.    |
+| `AGENT_MANAGER_MOUNT_TARGET` | `/mnt/dyn`                | Default path for agents whose type has no default (it cannot change the `/workspace/dyn` of `hermes-desktop`). |
+| `AGENT_MANAGER_PREFIX`       | `agm`                     | Prefix of Docker names: network `<prefix>-<agent>`, proxy alias `<prefix>-proxy`.    |
+| `AGENT_MANAGER_HELPER_IMAGE` | `alpine:3.22@sha256:…`    | Image of the VM helper and base of the network image.                                |
 
 ## Security notes
 

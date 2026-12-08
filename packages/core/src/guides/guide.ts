@@ -25,6 +25,8 @@ export interface GuideDefinition {
   summary: string;
   /** The agent name that the guide uses when the user gives none. */
   defaultAgent: string;
+  /** The agent type of that name, for the defaults of the type (for example /workspace/dyn). */
+  type?: string;
   render(setup: WorkloadSetup): Guide;
 }
 

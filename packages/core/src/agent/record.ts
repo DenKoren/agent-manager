@@ -53,6 +53,13 @@ export interface AgentRecord {
    */
   container: string;
   mounts: MountSpec[];
+  /**
+   * Where the drop zone appears in the workload: the in-container mount root.
+   * Empty: the default of the agent type ("defaultMountTarget"), else the
+   * setting of this tool ("AGENT_MANAGER_MOUNT_TARGET"). A saved value wins:
+   * the whole directory of this agent is mounted at this path.
+   */
+  mountTarget: string;
   ports: PortGrant[];
   web: string[];
   networks: string[];
@@ -77,6 +84,7 @@ const DEFAULTS: Omit<AgentRecord, 'name' | 'createdAt'> = {
   group: '',
   container: '',
   mounts: [],
+  mountTarget: '',
   ports: [],
   web: [],
   networks: [],

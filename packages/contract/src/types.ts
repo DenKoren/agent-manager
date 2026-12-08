@@ -19,6 +19,24 @@ export interface MountInfo extends MountSpec {
   active: boolean;
 }
 
+/**
+ * Where the drop zone of an agent appears in its workload: the in-container
+ * mount root. Mount `<name>` is at `<root>/<name>`.
+ */
+export interface MountTargetInfo {
+  agent: string;
+  /** The saved path. Empty: the default of the agent type, else the default of the tool. */
+  root: string;
+  /** The path in the workload now: the saved path, or the default. */
+  effective: string;
+  /**
+   * True if a workload of the agent runs and mounts the drop zone at another
+   * path (it started before the change). It keeps the path it started with;
+   * a new workload uses the new path.
+   */
+  restart: boolean;
+}
+
 /** A TCP service. The host "localhost" is the host computer of the sandbox. */
 export interface PortTarget {
   host: string;

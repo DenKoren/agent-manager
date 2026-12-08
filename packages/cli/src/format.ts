@@ -11,6 +11,7 @@ import {
   type AgentSummary,
   COMMAND_KEYS,
   COMMANDS,
+  type ConfigureMountRootResult,
   shellQuote,
   type WorkloadContainerStatus,
   type WorkloadSetup,
@@ -77,8 +78,25 @@ export function formatAgentHeader(output: Output, a: AgentSummary): string {
 }
 
 /** The workload containers of an agent, with the state of their zone mount. */
-export function formatContainers(output: Output, containers: readonly WorkloadContainerStatus[]): string {
+export function formatContainers(
+  output: Output,
+  containers: readonly WorkloadContainerStatus[],
+  expectedTarget: string,
+): string {
   if (containers.length === 0) return paint(output, 'gray', '  none yet');
+  const zone = (c: WorkloadContainerStatus): string => {
+    if (c.stale) return paint(output, 'red', 'stale: restart the container');
+    if (c.propagation === 'missing') return paint(output, 'red', 'missing: add the mount flag below');
+    if (!['rslave', 'rshared'].includes(c.propagation))
+      return paint(output, 'red', `${c.propagation}: must be rslave`);
+    if (c.mountTarget && c.mountTarget !== expectedTarget)
+      return paint(
+        output,
+        'yellow',
+        `${c.propagation} at ${c.mountTarget}: remove it, a new container uses ${expectedTarget}`,
+      );
+    return paint(output, 'green', `${c.propagation} at ${c.mountTarget ?? expectedTarget}`);
+  };
   return table(
     output,
     ['  NAME', 'ID', 'STATE', 'ZONE MOUNT'],
@@ -86,13 +104,7 @@ export function formatContainers(output: Output, containers: readonly WorkloadCo
       `  ${c.name}`,
       c.id.slice(0, 12),
       c.running ? paint(output, 'green', 'running') : paint(output, 'gray', 'stopped'),
-      c.stale
-        ? paint(output, 'red', 'stale: restart the container')
-        : c.propagation === 'missing'
-          ? paint(output, 'red', 'missing: add the mount flag below')
-          : ['rslave', 'rshared'].includes(c.propagation)
-            ? paint(output, 'green', c.propagation)
-            : paint(output, 'red', `${c.propagation}: must be rslave`),
+      zone(c),
     ]),
   );
 }
@@ -293,4 +305,30 @@ export function formatAccess(output: Output, access: NetworkAccess, proxyUrl: st
       : access.networks.map((n) => `  ${n}`).join('\n'),
   );
   return parts.join('\n');
+}
+
+/** The result of "configure in-container-mount-root". */
+export function formatMountTarget(output: Output, r: ConfigureMountRootResult): string {
+  const lines = [
+    `${paint(output, 'bold', r.agent)}: the drop zone is at ${r.effective} in the workload`,
+    r.root === ''
+      ? `saved path removed: the default of the agent type (or of the tool) applies`
+      : `saved: ${r.root}${r.previous === r.root ? ' (unchanged)' : ` (was: ${r.previous || 'the default'})`}`,
+  ];
+  if (r.containers.length > 0) {
+    lines.push(
+      paint(
+        output,
+        'yellow',
+        `these containers keep the path they were made with: ${r.containers.join(', ')}. ` +
+          `Remove them, so that a new one mounts the drop zone at ${r.effective}.`,
+      ),
+    );
+  }
+  if (r.configurable) {
+    lines.push(
+      `update the mount flag of the other program: agent-manager agent prepare ${r.agent} --configure`,
+    );
+  }
+  return lines.join('\n');
 }
