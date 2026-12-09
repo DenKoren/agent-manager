@@ -445,7 +445,7 @@ function HostDirsPage({ compact }) {
 }
 
 /** How long a decided card stays in the transcript; then the row goes away. */
-const DECIDED_CARD_MS = 30_000
+const DECIDED_CARD_MS = 15_000
 
 /** When the user decided on the request, in ms, or 0 while it is pending. */
 function decidedAt(request) {

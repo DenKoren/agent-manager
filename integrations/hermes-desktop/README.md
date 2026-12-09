@@ -114,7 +114,7 @@ agent is a suggestion; the user can mount something else. Every decision is
 recorded in `~/.hermes/plugin-data/hermes-host-dirs/requests.json`.
 
 A pending card polls its request every 2 s; once decided it stops polling and
-stays on screen for 30 seconds (`DECIDED_CARD_MS` in `desktop/plugin.js`), then
+stays on screen for 15 seconds (`DECIDED_CARD_MS` in `desktop/plugin.js`), then
 the row renders nothing — the card is a message in the transcript, so it scrolls
 with the history while it lives, and the result stays visible in the panel and in
 `requests.json`. The card is a Hermes *completion note* row, and it is the app
