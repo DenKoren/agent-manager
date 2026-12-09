@@ -170,19 +170,29 @@ appear” is visible instead of silent.
 
 ## Development
 
-The integration is not a workspace package: `pnpm build`, `pnpm test` and
-`pnpm lint` of the monorepo do not cover it. The JS follows the conventions of
-the Hermes Desktop Plugin SDK (no semicolons), which is why `biome.json` at the
-root of the repository ignores the `integrations` folder; the Python half has no linter
-here either.
-
-The tests need the Hermes source tree (for `gateway.session_context` and the
-plugin storage helper) and its Python environment. `hermes --version` prints the
-install directory:
+The integration is a workspace package for its scripts only: it is `private`,
+has no dependencies and is never published, so it adds nothing to the lockfile.
+`pnpm build`, `pnpm test` and `pnpm lint` of the monorepo do not cover it; its
+own scripts do:
 
 ```sh
-PYTHONPATH=~/.hermes/hermes-agent python3 tests/test_backend.py
-PYTHONPATH=~/.hermes/hermes-agent python3 tests/test_tools.py
+pnpm -C integrations/hermes-desktop check    # node --check desktop/plugin.js
+pnpm -C integrations/hermes-desktop test     # both Python test files
+pnpm -C integrations/hermes-desktop link     # ~/.hermes/plugins/hermes-host-dirs
+pnpm -C integrations/hermes-desktop doctor   # hermes plugins doctor
+```
+
+The JS follows the conventions of the Hermes Desktop Plugin SDK (no semicolons),
+which is why `biome.json` at the root of the repository ignores the
+`integrations` folder; the Python half has no linter here either.
+
+The tests import the Hermes runtime (`gateway.session_context`, the plugin
+storage helper) and need the Hermes source tree on `PYTHONPATH`; the scripts use
+`$HERMES_SOURCE`, or `~/.hermes/hermes-agent` (what `hermes --version` prints as
+the install directory):
+
+```sh
+HERMES_SOURCE=~/src/hermes-agent pnpm -C integrations/hermes-desktop test
 ```
 
 `tests/fake_agent_manager` implements the JSON contract the plugin consumes

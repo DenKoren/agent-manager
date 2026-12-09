@@ -346,9 +346,12 @@ packages/
 integrations/
   hermes-desktop/  A Hermes Desktop plugin (agent tools, panel, chat card): it
                    asks the user for a host directory and mounts it with this
-                   CLI. Python and JS, not a workspace package: `pnpm build`,
-                   `pnpm test` and `pnpm lint` do not cover it (the JS follows
-                   the conventions of the Desktop Plugin SDK).
+                   CLI. A workspace package for its scripts only (private, no
+                   dependencies, so the lockfile does not change): `pnpm
+                   test:integration` runs its Python tests. `pnpm build`,
+                   `pnpm test` and `pnpm lint` do not cover it, and the JS
+                   follows the conventions of the Desktop Plugin SDK, so biome
+                   skips the folder.
 ```
 
 ### Add a new function
