@@ -508,42 +508,18 @@ function HostDirsPage({ compact }) {
             children: 'No hermes-desktop agent yet. Create one with `agent-manager agent create hermes-desktop --configure`.'
           }),
       jsx(AddFolder, { agent: current, onAdded: refresh }),
-      jsxs('div', {
-        className: 'flex flex-col gap-1.5',
-        children: [
-          jsxs('div', {
-            className: 'flex items-center justify-between gap-2',
+      active.length
+        ? jsxs('div', {
+            className: 'flex flex-col gap-1.5',
             children: [
               jsx('div', {
                 className: 'text-xs font-medium',
-                children: `Request history (${requests.length})`
+                children: `Pending requests (${active.length})`
               }),
-              active.length
-                ? jsx(Badge, { variant: 'warn', size: 'xs', children: `${active.length} waiting` })
-                : null
+              ...active.map(request => jsx(RequestRow, { key: request.id, request, onDecided: refresh }))
             ]
-          }),
-          [...active, ...shownDecided].length
-            ? jsx('div', {
-                className: 'flex flex-col gap-1.5',
-                children: [...active, ...shownDecided].map(request =>
-                  jsx(RequestRow, { key: request.id, request, onDecided: refresh })
-                )
-              })
-            : jsx('div', {
-                className: 'text-xs text-(--ui-text-tertiary)',
-                children: 'No requests yet: an agent asks with the host_dir_request tool.'
-              }),
-          hidden > 0
-            ? jsx(Button, {
-                size: 'xs',
-                variant: 'ghost',
-                onClick: () => setShowAll(true),
-                children: `Show ${hidden} older`
-              })
-            : null
-        ]
-      }),
+          })
+        : null,
       jsxs('div', {
         className: 'flex flex-col gap-1.5',
         children: [
@@ -555,10 +531,33 @@ function HostDirsPage({ compact }) {
             ]
           }),
           mounts.length
-            ? mounts.map(mount =>
-                jsx(MountRow, { agent: current, mount, target, onChanged: refresh })
-              )
+            ? mounts.map(mount => jsx(MountRow, { agent: current, mount, target, onChanged: refresh }))
             : jsx('div', { className: 'text-xs text-(--ui-text-tertiary)', children: 'Nothing attached yet.' })
+        ]
+      }),
+      jsxs('div', {
+        className: 'flex flex-col gap-1.5',
+        children: [
+          jsx('div', { className: 'text-xs font-medium', children: `Request history (${decided.length})` }),
+          shownDecided.length
+            ? jsx('div', {
+                className: 'flex flex-col gap-1.5',
+                children: shownDecided.map(request =>
+                  jsx(RequestRow, { key: request.id, request, onDecided: refresh })
+                )
+              })
+            : jsx('div', {
+                className: 'text-xs text-(--ui-text-tertiary)',
+                children: 'Nothing decided yet: a pending request moves here.'
+              }),
+          hidden > 0
+            ? jsx(Button, {
+                size: 'xs',
+                variant: 'ghost',
+                onClick: () => setShowAll(true),
+                children: `Show ${hidden} older`
+              })
+            : null
         ]
       }),
       compact ? null : jsx(Diagnostics, {})

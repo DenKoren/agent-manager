@@ -83,14 +83,15 @@ shows, for the selected `hermes-desktop` agent:
 
 - whether live mounts work right now (`live`, `stale`, `no_zone`, `stopped`,
   `no_container`), the mount root inside the sandbox and the containers;
+- **Pending requests** (while there are any): the path, the mode, the reason and
+  the same actions as the chat card — Allow read-only / Allow read-write / Deny /
+  Choose another folder… — so a card missed in the chat is decided here;
 - every attached directory: host path, container path, attached/saved, a
   **writable** switch and Remove;
-- **Request history**: every request of the agent — pending first, then the
-  decided ones (approved with the container path, denied, failed, expired), with
-  how long ago each one changed. A pending request carries the same actions as
-  the chat card (Allow read-only / Allow read-write / Deny / Choose another
-  folder…), so a card missed in the chat is decided here; the list refreshes
-  every 5 s and the older entries fold behind one button;
+- **Request history** (last, it only grows): the decided requests — approved with
+  the container path, denied, failed, expired — with how long ago each one
+  changed. The list refreshes every 5 s and folds the older entries behind
+  **Show N older** (3 rows in the pane, 5 on the page);
 - **Diagnostics**: resolved CLI path, its version, the last CLI call and its
   stderr.
 
