@@ -17,7 +17,7 @@ import {
   useQuery,
   useQueryClient
 } from '@hermes/plugin-sdk'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { jsx, jsxs } from 'react/jsx-runtime'
 
 let API = null
@@ -444,20 +444,53 @@ function HostDirsPage({ compact }) {
   })
 }
 
+/** How long a decided card stays in the transcript; then the row goes away. */
+const DECIDED_CARD_MS = 30_000
+
+/** When the user decided on the request, in ms, or 0 while it is pending. */
+function decidedAt(request) {
+  if (!request || request.status === 'pending') return 0
+  const seconds = Number(request.updated_at || request.created_at || 0)
+  return seconds > 0 ? seconds * 1000 : 0
+}
+
 function RequestCard({ id }) {
   const qc = useQueryClient()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [hidden, setHidden] = useState(false)
   const query = useQuery({
     queryKey: ['hostdirs', 'request', id],
     queryFn: () => rest(`/requests/${encodeURIComponent(id)}`),
-    refetchInterval: 2000,
+    // A decided request never changes again, so the 2 s poll stops: it only
+    // re-rendered the row (and the transcript follows a row that repaints).
+    refetchInterval: q => (q.state.data?.request?.status === 'pending' ? 2000 : false),
     enabled: Boolean(id)
   })
+  const request = query.data && query.data.request
+  const settledAt = decidedAt(request)
+
+  // The card is a message, so it scrolls with the history; after the decision it
+  // has nothing left to say, and the mount itself is in the panel.
+  useEffect(() => {
+    if (!settledAt) {
+      setHidden(false)
+      return undefined
+    }
+    const left = settledAt + DECIDED_CARD_MS - Date.now()
+    if (left <= 0) {
+      setHidden(true)
+      return undefined
+    }
+    setHidden(false)
+    const timer = setTimeout(() => setHidden(true), left + 50)
+    return () => clearTimeout(timer)
+  }, [settledAt])
+
   if (!id) return jsx('div', { className: 'text-xs', children: 'host folder request: missing id' })
   if (query.isError) return jsx('div', { className: 'text-xs', children: `Host folder request: ${String(query.error)}` })
-  const request = query.data && query.data.request
   if (!request) return jsx('div', { className: 'text-xs text-(--ui-text-tertiary)', children: 'Loading request…' })
+  if (hidden) return null
 
   const decide = async (action, mode, path) => {
     setBusy(true)

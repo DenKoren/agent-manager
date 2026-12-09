@@ -113,6 +113,14 @@ The card renders the path, mode, reason and four actions: **Allow read-only**,
 agent is a suggestion; the user can mount something else. Every decision is
 recorded in `~/.hermes/plugin-data/hermes-host-dirs/requests.json`.
 
+A pending card polls its request every 2 s; once decided it stops polling and
+stays on screen for 30 seconds (`DECIDED_CARD_MS` in `desktop/plugin.js`), then
+the row renders nothing — the card is a message in the transcript, so it scrolls
+with the history while it lives, and the result stays visible in the panel and in
+`requests.json`. The card is a Hermes *completion note* row, and it is the app
+that decides where a row sits: the plugin can hide its own content, not move the
+row.
+
 If auto-resume is on, the agent gets a new message with the container path or
 the denial; otherwise it calls `host_dirs_list`.
 

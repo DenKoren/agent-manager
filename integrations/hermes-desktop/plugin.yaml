@@ -1,5 +1,5 @@
 name: hermes-host-dirs
-version: "0.1.0"
+version: "0.1.1"
 description: >-
   Give Hermes sandboxes host directories through agent-manager, with the access
   approved by the user in a chat card or in the Host folders panel.
