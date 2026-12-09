@@ -1,6 +1,5 @@
 {
   "name": "@agent-manager/hermes-desktop-integration",
-  "version": "0.0.0",
   "description": "Hermes Desktop plugin: host folders through agent-manager. Private, never published.",
   "private": true,
   "type": "module",
