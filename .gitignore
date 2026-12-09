@@ -3,3 +3,6 @@ dist/
 coverage/
 *.tsbuildinfo
 .DS_Store
+__pycache__/
+*.py[cod]
+.venv/

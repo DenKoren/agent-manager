@@ -123,6 +123,10 @@ agent-manager mount add --rw hermes-desktop ~/work/project
 agent-manager status hermes-desktop                      # each sandbox: ZONE MOUNT rslave
 ```
 
+The agent can also ask for a directory itself: the Hermes Desktop plugin in
+[`integrations/hermes-desktop`](integrations/hermes-desktop) puts an Allow/Deny card in the chat and a
+**Host folders** panel in the app, and does the mount with `mount add` after the user decides.
+
 Hermes mounts its own directories in the sandbox: its home (configuration, skills, credentials) at
 `/root` and its workspace at `/workspace` (a bind of `<sandbox>/workspace`, or a tmpfs). The type
 therefore puts the drop zone at `/workspace/dyn`, inside the workspace of Hermes, and not at
@@ -339,6 +343,12 @@ packages/
   cli/        The command line interface: a thin layer that maps commands to
               library functions and formats the output. One file per command
               in src/commands/.
+integrations/
+  hermes-desktop/  A Hermes Desktop plugin (agent tools, panel, chat card): it
+                   asks the user for a host directory and mounts it with this
+                   CLI. Python and JS, not a workspace package: `pnpm build`,
+                   `pnpm test` and `pnpm lint` do not cover it (the JS follows
+                   the conventions of the Desktop Plugin SDK).
 ```
 
 ### Add a new function
@@ -373,13 +383,13 @@ pnpm agent-manager --help     # run the built CLI
 
 ## Settings
 
-| Variable                     | Default                   | Meaning                                                                              |
-| ---------------------------- | ------------------------- | ------------------------------------------------------------------------------------ |
-| `AGENT_MANAGER_STATE_DIR`    | `~/.config/agent-manager` | Saved state of the agents.                                                           |
-| `AGENT_MANAGER_VM_ROOT`      | `/srv/agent-manager`      | Drop zone root in the OrbStack VM. The drop zone of an agent is `<root>/<agent>`.    |
+| Variable                     | Default                   | Meaning                                                                                                        |
+| ---------------------------- | ------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `AGENT_MANAGER_STATE_DIR`    | `~/.config/agent-manager` | Saved state of the agents.                                                                                     |
+| `AGENT_MANAGER_VM_ROOT`      | `/srv/agent-manager`      | Drop zone root in the OrbStack VM. The drop zone of an agent is `<root>/<agent>`.                              |
 | `AGENT_MANAGER_MOUNT_TARGET` | `/mnt/dyn`                | Default path for agents whose type has no default (it cannot change the `/workspace/dyn` of `hermes-desktop`). |
-| `AGENT_MANAGER_PREFIX`       | `agm`                     | Prefix of Docker names: network `<prefix>-<agent>`, proxy alias `<prefix>-proxy`.    |
-| `AGENT_MANAGER_HELPER_IMAGE` | `alpine:3.22@sha256:…`    | Image of the VM helper and base of the network image.                                |
+| `AGENT_MANAGER_PREFIX`       | `agm`                     | Prefix of Docker names: network `<prefix>-<agent>`, proxy alias `<prefix>-proxy`.                              |
+| `AGENT_MANAGER_HELPER_IMAGE` | `alpine:3.22@sha256:…`    | Image of the VM helper and base of the network image.                                                          |
 
 ## Security notes
 

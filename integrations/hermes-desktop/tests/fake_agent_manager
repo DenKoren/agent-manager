@@ -1,0 +1,134 @@
+#!/usr/bin/env python3
+"""A tiny stand-in for agent-manager, used by the plugin's tests.
+
+Implements only the JSON contract the plugin consumes: ls, status, mounts add/rm,
+--version. State lives in $FAKE_AGM_STATE (default /tmp/fake-agm.json).
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+from pathlib import Path
+
+STATE = Path(os.environ.get("FAKE_AGM_STATE", "/tmp/fake-agm.json"))
+ZONE = os.environ.get("FAKE_AGM_ZONE", "live")
+
+DEFAULT = {
+    "agents": [
+        {
+            "name": "hermes-desktop",
+            "type": "hermes-desktop",
+            "options": {"profile": "default"},
+            "createdAt": "2026-01-01T00:00:00.000Z",
+            "workload": "running",
+            "mounts": 0,
+            "ports": 0,
+            "web": 0,
+            "networks": 0,
+        }
+    ],
+    "mounts": {"hermes-desktop": []},
+}
+
+
+def load() -> dict:
+    if not STATE.exists():
+        STATE.write_text(json.dumps(DEFAULT), encoding="utf-8")
+    return json.loads(STATE.read_text(encoding="utf-8"))
+
+
+def save(data: dict) -> None:
+    STATE.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+
+def fail(code: str, message: str, rc: int = 1):
+    print(json.dumps({"error": {"code": code, "message": message}}), file=sys.stderr)
+    sys.exit(rc)
+
+
+def status(agent: dict, data: dict) -> dict:
+    if ZONE == "stopped":
+        containers = [{"name": "sbx", "id": "abc", "running": False, "mountTarget": "/workspace/dyn",
+                       "propagation": "rslave", "stale": False}]
+    elif ZONE == "missing":
+        containers = [{"name": "sbx", "id": "abc", "running": True, "mountTarget": None,
+                       "propagation": "missing", "stale": False}]
+    elif ZONE == "stale":
+        containers = [{"name": "sbx", "id": "abc", "running": True, "mountTarget": "/workspace/dyn",
+                       "propagation": "rslave", "stale": True}]
+    elif ZONE == "none":
+        containers = []
+    else:
+        containers = [{"name": "sbx", "id": "abc", "running": True, "mountTarget": "/workspace/dyn",
+                       "propagation": "rslave", "stale": False}]
+    mounts = data["mounts"].get(agent["name"], [])
+    return {
+        "apiVersion": 2,
+        "agent": {**agent, "mounts": len(mounts)},
+        "containerSelector": "label=hermes-agent=1,hermes-profile=default",
+        "containers": containers,
+        "networkOwner": "external",
+        "mounts": mounts,
+        "network": {"agent": agent["name"], "ports": [], "web": [], "webActive": False,
+                    "internet": False, "networks": [], "external": True},
+        "setup": {"agent": agent["name"], "containerName": "hermes-desktop", "network": "",
+                  "dropZone": f"/srv/agent-manager/{agent['name']}", "mountTarget": "/workspace/dyn",
+                  "env": {}, "proxyContainer": "", "mountArg": "", "dockerRunArgs": []},
+        "commands": {},
+        "ownCommands": [],
+    }
+
+
+def main() -> None:
+    args = [a for a in sys.argv[1:] if a not in {"--json", "--no-color"}]
+    data = load()
+    if not args or args[0] in {"--version", "-V"}:
+        print("agent-manager-fake 0.0.0")
+        return
+    if args[0] == "ls":
+        print(json.dumps(data["agents"], indent=2))
+        return
+    if args[0] == "status":
+        name = args[1]
+        agent = next((a for a in data["agents"] if a["name"] == name), None)
+        if agent is None:
+            fail("AGENT_NOT_FOUND", f"agent '{name}' not found")
+        print(json.dumps(status(agent, data), indent=2))
+        return
+    if args[0] == "mounts":
+        action, name = args[1], args[2]
+        agent = next((a for a in data["agents"] if a["name"] == name), None)
+        if agent is None:
+            fail("AGENT_NOT_FOUND", f"agent '{name}' not found")
+        mounts = data["mounts"].setdefault(name, [])
+        if action == "add":
+            rest = args[3:]
+            mode = "rw" if "--rw" in rest else "ro" if "--ro" in rest else None
+            rest = [a for a in rest if a not in {"--rw", "--ro", "--same-path"}]
+            if mode is None:
+                fail("INVALID_ARGUMENT", "give --ro or --rw", 2)
+            host_path = rest[0]
+            mount_name = rest[1] if len(rest) > 1 else os.path.basename(host_path.rstrip("/"))
+            if any(m["name"] == mount_name for m in mounts):
+                fail("MOUNT_EXISTS", f"agent '{name}' has a mount '{mount_name}' already")
+            mount = {"name": mount_name, "hostPath": host_path, "readOnly": mode == "ro",
+                     "agent": name, "active": True}
+            mounts.append(mount)
+            save(data)
+            print(json.dumps(mount, indent=2))
+            return
+        if action == "rm":
+            mount_name = args[3]
+            found = [m for m in mounts if m["name"] == mount_name]
+            if not found:
+                fail("MOUNT_NOT_FOUND", f"no mount {mount_name}")
+            data["mounts"][name] = [m for m in mounts if m["name"] != mount_name]
+            save(data)
+            print(json.dumps({"agent": name, "removed": mount_name}, indent=2))
+            return
+    fail("INVALID_ARGUMENT", f"unsupported command: {args}", 2)
+
+
+if __name__ == "__main__":
+    main()
