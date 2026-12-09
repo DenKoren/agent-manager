@@ -85,7 +85,12 @@ shows, for the selected `hermes-desktop` agent:
   `no_container`), the mount root inside the sandbox and the containers;
 - every attached directory: host path, container path, attached/saved, a
   **writable** switch and Remove;
-- pending requests with Allow read-only / Allow read-write / Deny;
+- **Request history**: every request of the agent — pending first, then the
+  decided ones (approved with the container path, denied, failed, expired), with
+  how long ago each one changed. A pending request carries the same actions as
+  the chat card (Allow read-only / Allow read-write / Deny / Choose another
+  folder…), so a card missed in the chat is decided here; the list refreshes
+  every 5 s and the older entries fold behind one button;
 - **Diagnostics**: resolved CLI path, its version, the last CLI call and its
   stderr.
 

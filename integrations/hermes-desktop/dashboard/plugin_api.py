@@ -100,8 +100,9 @@ def set_mode(payload: dict):
 
 
 @router.get("/requests")
-def requests(status: str = ""):
-    return {"ok": True, "requests": store.list_requests(status or None)}
+def requests(status: str = "", limit: int = 50):
+    """Newest first. ``status`` is ``pending``, ``approved``, ``denied``, … or empty for all."""
+    return {"ok": True, "requests": store.list_requests(status or None)[: max(1, limit)]}
 
 
 @router.get("/requests/{request_id}")

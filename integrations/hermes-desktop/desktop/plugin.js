@@ -290,15 +290,32 @@ function MountRow({ agent, mount, target, onChanged }) {
   })
 }
 
-function PendingRow({ request, onDecided }) {
+const requestTone = status =>
+  ({ approved: 'success', denied: 'muted', failed: 'destructive', expired: 'muted' })[status] || 'warn'
+
+/** "just now", "3 min ago", "2 h ago", else the date: when the request last changed. */
+function when(request) {
+  const at = Number(request.updated_at || request.created_at || 0) * 1000
+  if (!at) return ''
+  const secs = Math.max(0, Math.round((Date.now() - at) / 1000))
+  if (secs < 45) return 'just now'
+  if (secs < 3600) return `${Math.round(secs / 60)} min ago`
+  if (secs < 86400) return `${Math.round(secs / 3600)} h ago`
+  return new Date(at).toLocaleDateString()
+}
+
+/** One request: a decided one reads as a log line, a pending one carries the actions. */
+function RequestRow({ request, onDecided }) {
   const qc = useQueryClient()
   const [busy, setBusy] = useState(false)
-  const decide = async (action, mode) => {
+  const pending = request.status === 'pending'
+
+  const decide = async (action, mode, path) => {
     setBusy(true)
     try {
       const result = await rest(`/requests/${encodeURIComponent(request.id)}/decision`, {
         method: 'POST',
-        body: { action, mode }
+        body: { action, mode, path }
       })
       if (!result.ok) host.notify({ kind: 'error', message: errorText(result) })
       await invalidate(qc)
@@ -307,22 +324,86 @@ function PendingRow({ request, onDecided }) {
       setBusy(false)
     }
   }
+
+  const choose = async () => {
+    const picked = await PICKER()
+    if (picked && picked.path) await decide('approve', request.mode, picked.path)
+  }
+
+  const outcome =
+    request.status === 'approved'
+      ? `approved → ${request.container_path || 'the mount root'}`
+      : request.status === 'denied'
+        ? 'denied'
+        : request.error || ''
+
   return jsxs('div', {
     className: 'flex flex-col gap-1.5 rounded-md border border-(--ui-stroke-secondary) p-2.5',
     children: [
-      jsx('div', { className: 'truncate text-xs font-medium', children: request.host_path }),
-      jsx('div', {
-        className: 'text-[0.68rem] text-(--ui-text-tertiary)',
-        children: `${request.agent} · ${request.mode === 'rw' ? 'read-write' : 'read-only'}${request.reason ? ` · ${request.reason}` : ''}`
-      }),
       jsxs('div', {
-        className: 'flex flex-wrap gap-1.5',
+        className: 'flex items-start justify-between gap-2',
         children: [
-          jsx(Button, { size: 'xs', variant: 'secondary', disabled: busy, onClick: () => decide('approve', 'ro'), children: 'Allow read-only' }),
-          jsx(Button, { size: 'xs', variant: 'secondary', disabled: busy, onClick: () => decide('approve', 'rw'), children: 'Allow read-write' }),
-          jsx(Button, { size: 'xs', variant: 'ghost', disabled: busy, onClick: () => decide('deny'), children: 'Deny' })
+          jsxs('div', {
+            className: 'min-w-0',
+            children: [
+              jsx('div', {
+                className: 'truncate text-xs font-medium',
+                title: request.host_path,
+                children: request.host_path
+              }),
+              jsx('div', {
+                className: 'truncate text-[0.68rem] text-(--ui-text-tertiary)',
+                children: [request.mode === 'rw' ? 'read-write' : 'read-only', when(request), request.reason]
+                  .filter(Boolean)
+                  .join(' · ')
+              }),
+              outcome
+                ? jsx('div', {
+                    className: 'truncate text-[0.68rem] text-(--ui-text-quaternary)',
+                    title: outcome,
+                    children: outcome
+                  })
+                : null
+            ]
+          }),
+          jsx(Badge, { variant: requestTone(request.status), size: 'xs', children: request.status })
         ]
-      })
+      }),
+      pending
+        ? jsxs('div', {
+            className: 'flex flex-wrap gap-1.5',
+            children: [
+              jsx(Button, {
+                size: 'xs',
+                variant: 'secondary',
+                disabled: busy,
+                onClick: () => decide('approve', 'ro'),
+                children: 'Allow read-only'
+              }),
+              jsx(Button, {
+                size: 'xs',
+                variant: 'secondary',
+                disabled: busy,
+                onClick: () => decide('approve', 'rw'),
+                children: 'Allow read-write'
+              }),
+              jsx(Button, {
+                size: 'xs',
+                variant: 'ghost',
+                disabled: busy,
+                onClick: () => decide('deny'),
+                children: 'Deny'
+              }),
+              jsx(Button, {
+                size: 'xs',
+                variant: 'ghost',
+                disabled: busy,
+                onClick: choose,
+                children: 'Choose another folder…'
+              })
+            ]
+          })
+        : null
     ]
   })
 }
@@ -347,10 +428,16 @@ function Diagnostics() {
 
 function HostDirsPage({ compact }) {
   const [agent, setAgent] = useState('')
+  const [showAll, setShowAll] = useState(false)
   const query = useQuery({
     queryKey: ['hostdirs', 'state', agent],
     queryFn: () => rest(`/state${agent ? `?agent=${encodeURIComponent(agent)}` : ''}`),
     refetchInterval: 3000
+  })
+  const requestsQuery = useQuery({
+    queryKey: ['hostdirs', 'requests'],
+    queryFn: () => rest('/requests?limit=50'),
+    refetchInterval: 5000
   })
   const data = query.data
   const qc = useQueryClient()
@@ -385,7 +472,12 @@ function HostDirsPage({ compact }) {
   const summary = data.summary
   const mounts = data.mounts || []
   const target = (summary && summary.mountTarget) || ''
-  const pending = data.pending || []
+  const allRequests = (requestsQuery.data && requestsQuery.data.requests) || []
+  const requests = current ? allRequests.filter(r => !r.agent || r.agent === current) : allRequests
+  const active = requests.filter(r => r.status === 'pending')
+  const decided = requests.filter(r => r.status !== 'pending')
+  const shownDecided = decided.slice(0, showAll ? decided.length : compact ? 3 : 5)
+  const hidden = decided.length - shownDecided.length
 
   return jsxs('div', {
     className: 'flex h-full min-h-0 flex-col gap-2.5 overflow-auto p-3 text-sm',
@@ -416,12 +508,42 @@ function HostDirsPage({ compact }) {
             children: 'No hermes-desktop agent yet. Create one with `agent-manager agent create hermes-desktop --configure`.'
           }),
       jsx(AddFolder, { agent: current, onAdded: refresh }),
-      pending.length
-        ? jsxs('div', {
-            className: 'flex flex-col gap-1.5',
-            children: [jsx('div', { className: 'text-xs font-medium', children: 'Pending requests' }), ...pending.map(request => jsx(PendingRow, { request, onDecided: refresh }))]
-          })
-        : null,
+      jsxs('div', {
+        className: 'flex flex-col gap-1.5',
+        children: [
+          jsxs('div', {
+            className: 'flex items-center justify-between gap-2',
+            children: [
+              jsx('div', {
+                className: 'text-xs font-medium',
+                children: `Request history (${requests.length})`
+              }),
+              active.length
+                ? jsx(Badge, { variant: 'warn', size: 'xs', children: `${active.length} waiting` })
+                : null
+            ]
+          }),
+          [...active, ...shownDecided].length
+            ? jsx('div', {
+                className: 'flex flex-col gap-1.5',
+                children: [...active, ...shownDecided].map(request =>
+                  jsx(RequestRow, { key: request.id, request, onDecided: refresh })
+                )
+              })
+            : jsx('div', {
+                className: 'text-xs text-(--ui-text-tertiary)',
+                children: 'No requests yet: an agent asks with the host_dir_request tool.'
+              }),
+          hidden > 0
+            ? jsx(Button, {
+                size: 'xs',
+                variant: 'ghost',
+                onClick: () => setShowAll(true),
+                children: `Show ${hidden} older`
+              })
+            : null
+        ]
+      }),
       jsxs('div', {
         className: 'flex flex-col gap-1.5',
         children: [
